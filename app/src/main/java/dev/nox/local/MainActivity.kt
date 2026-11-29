@@ -155,6 +155,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun settingsSection(parent: LinearLayout, title: String): LinearLayout {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(8), 0, dp(8), dp(12))
+        }
+        val heading = button(title) {}.apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 16f
+        }
+        fun updateHeading() {
+            val expanded = content.visibility == View.VISIBLE
+            heading.text = (if (expanded) "▾  " else "▸  ") + title
+            heading.contentDescription = title + if (expanded) ", раскрыто" else ", свёрнуто"
+        }
+        heading.setOnClickListener {
+            content.visibility = if (content.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            updateHeading()
+        }
+        updateHeading()
+        parent.addView(heading, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        parent.addView(content)
+        return content
+    }
+
     private fun appDialog() = AlertDialog.Builder(this, R.style.NoxDialog)
 
     private var historyDrawer: FrameLayout? = null
@@ -331,7 +357,7 @@ class MainActivity : ComponentActivity() {
         val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val brand = textLabel("N.O.X.", 24f).apply { typeface = Typeface.DEFAULT_BOLD }
         top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(button("← Obsidian") { closeAdvanced() }, LinearLayout.LayoutParams(-2, -2))
+        top.addView(button("← Назад") { closeAdvanced() }, LinearLayout.LayoutParams(-2, -2))
         effort = runCatching { ChatEffort.valueOf(prefs.getString("chat_effort", "AUTO") ?: "AUTO") }.getOrDefault(ChatEffort.AUTO)
         root.addView(top)
         header = textLabel("Локальный ассистент", 13f, accent)
@@ -420,15 +446,15 @@ class MainActivity : ComponentActivity() {
         actions.addView(actionJournal, LinearLayout.LayoutParams(-1,-2))
 
         settingsPage = ScrollView(this).apply { visibility = View.GONE }
-        val settings = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        settingsPage.addView(settings)
+        val sections = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        settingsPage.addView(sections)
         root.addView(settingsPage, LinearLayout.LayoutParams(-1, 0, 1f))
-        settings.addView(textLabel("Системный ассистент Android", 19f).apply { typeface = Typeface.DEFAULT_BOLD })
+        var settings = settingsSection(sections, "Системный ассистент Android")
         systemAssistantButton = addButton(settings, "Выбрать Нокс системным ассистентом", false) {
             chooseSystemAssistant()
         }
         settings.addView(textLabel("Системный жест или кнопка открывает Нокс и запускает прослушивание. Завершённая фраза становится командой. Сам выбор ассистента не включает микрофон. На заблокированном телефоне команды запрещены.", 13f, muted))
-        settings.addView(textLabel("Голос вне приложения", 19f).apply { typeface = Typeface.DEFAULT_BOLD })
+        settings = settingsSection(sections, "Голос вне приложения")
         backgroundButton = addButton(settings, "Включить фоновый голос", false) {
             toggleBackgroundVoice()
         }
@@ -456,8 +482,9 @@ class MainActivity : ComponentActivity() {
             showPage(0)
         }
         visionContent.addView(textLabel("Выбери приложение для звука и в системном окне Android выбери тот же экран. Захват продолжается вне чата до остановки или блокировки экрана. Аудио не записывается в файл. Последний кадр и распознанная речь хранятся в памяти; для Gemma создаётся временное изображение, которое удаляется после анализа.", 13f, muted))
+        settings = settingsSection(sections, "Восприятие экрана")
         settings.addView(visionContent)
-        settings.addView(textLabel("Модель", 19f).apply { typeface = Typeface.DEFAULT_BOLD })
+        settings = settingsSection(sections, "Модель")
         models = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, catalog.map { it.name })
             setSelection(prefs.getInt("model_index", 0).coerceIn(catalog.indices))
@@ -476,7 +503,7 @@ class MainActivity : ComponentActivity() {
         cancel = addButton(settings, "Отменить скачивание", false) { service?.cancelDownload() }.apply { visibility = View.GONE }
         addButton(settings, "Импортировать файл вручную") { importIndex = models.selectedItemPosition; pick(10, "*/*") }
         addButton(settings, "Выбрать проверенную каталожную модель") { chooseCatalogModel() }
-        settings.addView(textLabel("Диагностика", 19f).apply { typeface = Typeface.DEFAULT_BOLD })
+        settings = settingsSection(sections, "Диагностика")
         addButton(settings, "Сравнительный тест") { service?.benchmark(models.selectedItemPosition, gpu.isChecked, vision.isChecked) }
         addButton(settings, "Проверить Gemini Nano (AICore)") { showNanoProbe() }
         addButton(settings, "Журнал тестов") { showBenchmarkLog() }
