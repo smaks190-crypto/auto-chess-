@@ -1471,8 +1471,8 @@ class NoxService : Service() {
                 return
             }
         }
-        val goal = GoalState(text)
-        val deterministic = !screenRequest && image == null && goal.requiresNoModel
+        val originalGoal = GoalState(text)
+        val deterministic = !screenRequest && image == null && originalGoal.requiresNoModel
         // Load only an existing selected local file. No implicit downloads/imports.
         val lazyConfig = if (!deterministic && loaded == null) {
             val prefs = getSharedPreferences("nox_ui", MODE_PRIVATE)
@@ -1542,6 +1542,10 @@ class NoxService : Service() {
             } else if (mode == RequestMode.AGENT && stop()) {
                 "Задача отменена."
             } else if (mode == RequestMode.AGENT) {
+                val inferredSearch = if (!deterministic && image == null && unlocked() &&
+                    !originalGoal.searchNavigation && !originalGoal.telegramDraftGoal &&
+                    !originalGoal.telegramOpenWrite) model.interpretSearch(text, stop) else null
+                val goal = inferredSearch?.let { GoalState(text, it) } ?: originalGoal
                 main.post {
                     if (!destroyed && generating && !generationCancelled) {
                         agentRunning = true
@@ -1588,7 +1592,7 @@ class NoxService : Service() {
                     } }
                 ).run(text, previous)
                 }
-                if (deterministic) executeGoal { error("Verified deterministic goal must not invoke a model") }
+                if (deterministic || inferredSearch != null) executeGoal { error("Verified deterministic goal must not invoke a model") }
                 else model.withAgentPlanner(stop, shortDecisions = goal.arithmetic, block = executeGoal)
             } else {
                 val result = model.chat(if (inPlace) "Ответь на запрос текстом. Не заявляй о выполнении внешних действий или поиске, которых не было.\n" + prompt else prompt, image, thinkingBudget > 0, stop, thinkingBudget = thinkingBudget, request = text) { chunk ->

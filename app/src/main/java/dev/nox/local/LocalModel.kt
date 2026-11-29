@@ -95,6 +95,12 @@ internal class LocalModel : AutoCloseable {
     fun classifyRequest(prompt: String, cancelled: () -> Boolean): String =
         generate(prompt, null, false, cancelled, {}, maxOutputTokens = 24)
 
+    fun interpretSearch(request: String, cancelled: () -> Boolean): SearchNavigation.Request? {
+        val output = generate(SearchNavigation.interpretationPrompt(request), null, false,
+            cancelled, {}, maxOutputTokens = 96)
+        return if (cancelled()) null else SearchNavigation.interpretedRequest(request, output)
+    }
+
     /** Keep native conversation state only for a single agent task. Chat, routing and images
      * still use independent conversations. All native calls remain on the existing worker. */
     fun <R> withAgentPlanner(cancelled: () -> Boolean, shortDecisions: Boolean,

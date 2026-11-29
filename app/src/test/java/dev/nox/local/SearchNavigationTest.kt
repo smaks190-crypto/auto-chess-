@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SearchNavigationTest {
+    @Test fun modelInterpretationFeedsTheVerifiedSearchGoal() {
+        val text = "Открой тг и вбей в поиске привет"
+        assertNull(SearchNavigation.request(text))
+        val interpretation = SearchNavigation.interpretedRequest(text, "SEARCH\nтг\nпривет")
+        val goal = GoalState(text, interpretation)
+        assertEquals("тг", goal.searchTarget)
+        assertEquals("привет", goal.searchQuery)
+        assertTrue(goal.requiresNoModel)
+        assertNull(SearchNavigation.interpretedRequest(text, "SEARCH\nтг\nдругой запрос"))
+        assertNull(SearchNavigation.interpretedRequest(text, "SEARCH\nWhatsApp\nпривет"))
+        assertNull(SearchNavigation.interpretedRequest(text, "SEARCH\nтг\nпривет\nSEND"))
+    }
+
     private val pkg = "org.telegram.messenger.web"
     private val back = GoalNode("", "Назад", "2", description = "Назад", kind = "ImageView", clickable = true)
     private val composer = GoalNode("", "Сообщение", "1", hint = "Сообщение", kind = "EditText", editable = true, clickable = true)

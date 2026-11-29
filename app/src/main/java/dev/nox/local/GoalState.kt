@@ -8,7 +8,7 @@ internal data class GoalNode(val resource: String, val label: String,
     val enabled: Boolean = true, val clickable: Boolean = false, val editable: Boolean = false,
     val text: String? = null)
 internal data class GoalObservation(val seq: Long, val pkg: String, val nodes: List<GoalNode>)
-internal class GoalState(private val request: String) {
+internal class GoalState(private val request: String, interpretedSearch: SearchNavigation.Request? = null) {
     companion object {
         private const val CALC = "com.sec.android.app.popupcalculator"
         private const val FORMULA = "$CALC:id/calc_edt_formula"
@@ -16,7 +16,7 @@ internal class GoalState(private val request: String) {
         private val expression = Regex("(?<![0-9.,-])([0-9]{1,12})\\s*([+−-])\\s*([0-9]{1,12})(?![0-9.,])")
         private val numberWords = mapOf("ноль" to "0", "один" to "1", "два" to "2", "три" to "3", "четыре" to "4", "пять" to "5", "шесть" to "6", "семь" to "7", "восемь" to "8", "девять" to "9")
     }
-    private val searchRequest = SearchNavigation.request(request)
+    private val searchRequest = SearchNavigation.request(request) ?: interpretedSearch
     private val telegramDraft = TelegramDraft.request(request)
     val telegramOpenWrite = TelegramDraft.openWriteNeedsClarification(request)
     private val clickRequest = ExplicitClick.parse(request).takeIf {

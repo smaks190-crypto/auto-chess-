@@ -15,6 +15,28 @@ internal object SearchNavigation {
             norm(n.description) in names
     data class Request(val app: String, val query: String? = null)
 
+    fun interpretationPrompt(input: String) = """
+        Определи, просит ли пользователь выполнить только поиск внутри названного приложения.
+        Если просит открыть поиск и ввести запрос, верни ровно три строки: SEARCH, название приложения, запрос.
+        Скопируй название и запрос дословно из сообщения. Кавычки вокруг запроса опусти.
+        Если есть другие действия, отрицание, условие или неясность, верни UNKNOWN.
+        Сообщение пользователя: ${input}
+    """.trimIndent()
+
+    fun interpretedRequest(input: String, output: String): Request? {
+        val lines = output.trim().lines()
+        if (lines.size != 3 || lines[0] != "SEARCH") return null
+        val app = lines[1]
+        val query = lines[2]
+        if (!app.matches(Regex("[\\p{L}0-9 ._-]{1,80}")) || app.isBlank() ||
+            query.length !in 1..80 || query.isBlank() || query.any(Char::isISOControl)) return null
+        val appMatch = Regex("(?<![\\p{L}0-9_])${Regex.escape(app)}(?![\\p{L}0-9_])")
+            .find(input) ?: return null
+        val suffix = input.substring(appMatch.range.last + 1).trimEnd().trimEnd('.', '!', '?')
+        if (!suffix.endsWith(" ${query}") && !suffix.endsWith(" \"${query}\"")) return null
+        return Request(app, query)
+    }
+
     fun request(input: String): Request? {
         val value = input.trim()
         val openEn = Regex("^(?:open|launch)\\s+([\\p{L}0-9 ._-]{1,80}?)\\s+and\\s+(?:open|show)\\s+(?:the\\s+)?search[.!]?(?:\\s+do not send anything[.!]?)?$", RegexOption.IGNORE_CASE)
