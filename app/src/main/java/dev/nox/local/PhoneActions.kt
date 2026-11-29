@@ -45,13 +45,16 @@ class NoxNavigationService : AccessibilityService() {
     internal fun readCurrentWindow(output: java.io.File, allowed: () -> Boolean): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 34 || current !== this || !allowed()) return false
         fun visibleApp(): Pair<Int, String>? {
-            for (window in windows.sortedByDescending { it.layer }) {
-                if (window.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue
-                val pkg = window.root?.packageName?.toString() ?: continue
-                if (pkg == packageName || pkg == "com.android.systemui") continue
-                return window.id to pkg
+            val applications = windows.filter {
+                it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION &&
+                    it.root?.packageName?.toString()?.let { pkg -> pkg != packageName } == true
             }
-            return null
+            val window = applications.singleOrNull()
+                ?: applications.singleOrNull { it.isActive && it.isFocused } ?: return null
+            val pkg = window.root?.packageName?.toString() ?: return null
+            if (pkg in setOf("android", "com.android.systemui", "com.android.settings", "dev.nox.local", "dev.nox.local.dev") ||
+                pkg.contains("permissioncontroller") || pkg.contains("packageinstaller")) return null
+            return window.id to pkg
         }
         val (windowId, app) = visibleApp() ?: return false
         val completed = java.util.concurrent.CompletableFuture<ScreenshotResult?>()
@@ -67,6 +70,10 @@ class NoxNavigationService : AccessibilityService() {
             completed.get(2200, java.util.concurrent.TimeUnit.MILLISECONDS)
         } catch (_: java.util.concurrent.TimeoutException) {
             if (!completed.complete(null)) completed.getNow(null)?.hardwareBuffer?.close()
+            return false
+        } catch (_: InterruptedException) {
+            if (!completed.complete(null)) completed.getNow(null)?.hardwareBuffer?.close()
+            Thread.currentThread().interrupt()
             return false
         } ?: return false
         screenshot.hardwareBuffer.use { buffer ->

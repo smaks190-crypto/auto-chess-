@@ -217,8 +217,13 @@ internal class McpConnections(
                 thread(isDaemon = true, name = "nox-mcp-probe") {
                     val checked = runCatching { StreamableMcp.probe(address, token) }
                     activity.runOnUiThread {
-                        if (activity.isDestroyed || !dialog.isShowing || !DeviceInteraction.unlocked(activity))
+                        if (activity.isDestroyed || !dialog.isShowing) return@runOnUiThread
+                        button.isEnabled = true
+                        remove?.isEnabled = true
+                        if (!DeviceInteraction.unlocked(activity)) {
+                            status.text = "Разблокируйте телефон и повторите проверку."
                             return@runOnUiThread
+                        }
                         if (checked.isSuccess) {
                             val connection = Connection(existing?.id ?: if (github) "github" else UUID.randomUUID().toString(),
                                 title, address.toString(), token, checked.getOrThrow())
@@ -226,8 +231,6 @@ internal class McpConnections(
                                 .onSuccess { dialog.dismiss() }
                                 .onFailure { status.text = "Не удалось сохранить подключение" }
                         } else status.text = "Подключение не подтверждено. Проверьте адрес и доступ."
-                        button.isEnabled = true
-                        remove?.isEnabled = true
                     }
                 }
             }

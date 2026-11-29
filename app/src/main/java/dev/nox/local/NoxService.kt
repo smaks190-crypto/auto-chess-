@@ -1405,62 +1405,66 @@ class NoxService : Service() {
 
     internal fun cancelDownload() { cancelled = true; status = "Отмена загрузки…"; publish() }
 
-    internal fun prepareImage(uri: Uri) {
-        runWork("Подготовка изображения…", {
-            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            contentResolver.openInputStream(uri).use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
-            require(opts.outWidth > 0 && opts.outHeight > 0) { "Неизвестный формат изображения" }
-            var sample = 1
-            while (maxOf(opts.outWidth, opts.outHeight) / sample > 1280) sample *= 2
-            val bitmap = contentResolver.openInputStream(uri).use {
-                android.graphics.BitmapFactory.decodeStream(it, null,
-                    android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
-            } ?: error("Не удалось прочитать изображение")
-            val orientation = runCatching {
-                contentResolver.openInputStream(uri).use { input ->
-                    android.media.ExifInterface(requireNotNull(input)).getAttributeInt(
-                        android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
-                }
-            }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
-            val matrix = Matrix()
-            when (orientation) {
-                2 -> matrix.setScale(-1f, 1f)
-                3 -> matrix.setRotate(180f)
-                4 -> matrix.setScale(1f, -1f)
-                5 -> { matrix.setRotate(90f); matrix.postScale(-1f, 1f) }
-                6 -> matrix.setRotate(90f)
-                7 -> { matrix.setRotate(-90f); matrix.postScale(-1f, 1f) }
-                8 -> matrix.setRotate(-90f)
+    private fun readImage(uri: Uri): File {
+        val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri).use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+        require(opts.outWidth > 0 && opts.outHeight > 0) { "Неизвестный формат изображения" }
+        var sample = 1
+        while (maxOf(opts.outWidth, opts.outHeight) / sample > 1280) sample *= 2
+        val bitmap = contentResolver.openInputStream(uri).use {
+            android.graphics.BitmapFactory.decodeStream(it, null,
+                android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: error("Не удалось прочитать изображение")
+        val orientation = runCatching {
+            contentResolver.openInputStream(uri).use { input ->
+                android.media.ExifInterface(requireNotNull(input)).getAttributeInt(
+                    android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
             }
-            val file = File(cacheDir, "observation.jpg")
-            var oriented = bitmap
-            try {
-                if (!matrix.isIdentity) oriented = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-                file.outputStream().use { check(oriented.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it)) }
-            } finally {
-                if (oriented !== bitmap) oriented.recycle()
-                bitmap.recycle()
-            }
-            file.absolutePath
-        }, {
-            attachedDocument = null
-            attachedImage = File(it)
-            status = "Изображение прикреплено"
-        })
+        }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+        val matrix = Matrix()
+        when (orientation) {
+            2 -> matrix.setScale(-1f, 1f)
+            3 -> matrix.setRotate(180f)
+            4 -> matrix.setScale(1f, -1f)
+            5 -> { matrix.setRotate(90f); matrix.postScale(-1f, 1f) }
+            6 -> matrix.setRotate(90f)
+            7 -> { matrix.setRotate(-90f); matrix.postScale(-1f, 1f) }
+            8 -> matrix.setRotate(-90f)
+        }
+        val file = File.createTempFile("attachment-", ".jpg", cacheDir)
+        var oriented = bitmap
+        try {
+            if (!matrix.isIdentity) oriented = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            file.outputStream().use { check(oriented.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it)) }
+            return file
+        } catch (error: Exception) {
+            file.delete()
+            throw error
+        } finally {
+            if (oriented !== bitmap) oriented.recycle()
+            bitmap.recycle()
+        }
     }
 
-    internal fun prepareDocument(uri: Uri) {
-        if (contentResolver.getType(uri).orEmpty().startsWith("image/")) {
-            prepareImage(uri)
-            return
-        }
+    internal fun prepareImage(uri: Uri) = prepareAttachment(uri, imageOnly = true)
+    internal fun prepareDocument(uri: Uri) = prepareAttachment(uri, imageOnly = false)
+
+    private fun prepareAttachment(uri: Uri, imageOnly: Boolean) {
+        var image: File? = null
         var document: ChatDocument? = null
-        runWork("Читаю файл…", {
-            document = ChatDocument.read(contentResolver, uri)
-            "Файл прикреплён"
+        runWork("Открываю вложение…", {
+            if (imageOnly || contentResolver.getType(uri).orEmpty().startsWith("image/")) {
+                image = readImage(uri)
+                "Изображение прикреплено"
+            } else {
+                document = ChatDocument.read(contentResolver, uri)
+                "Файл прикреплён"
+            }
         }, {
-            if (unlocked()) {
+            if (!unlocked()) image?.delete()
+            else {
                 clearAttachment()
+                attachedImage = image
                 attachedDocument = document
                 status = it
             }
@@ -1710,7 +1714,6 @@ class NoxService : Service() {
         val voiceToken = voiceEpoch
         val userLine = document?.let { "$text\nФайл: ${it.name}" } ?: text
         if (resumedActionId == null && !appendHistory(Turn(true, userLine))) return
-        if (document != null) attachedDocument = null
         pendingHistoryResponse = true
         partial = ""; elapsedMs = null; decodeStats = null
         val taskChat = chatId
@@ -1755,11 +1758,11 @@ class NoxService : Service() {
             })
             return
         }
-        if (document == null && LockedAssistantPolicy.cancelTimerRequested(text)) {
+        if (image == null && document == null && LockedAssistantPolicy.cancelTimerRequested(text)) {
             finishRequest(SystemClockTimer.showTimers(this) { !destroyed && unlocked() }, speak)
             return
         }
-        if (document == null && LockedAssistantPolicy.timerRequested(text)) {
+        if (image == null && document == null && LockedAssistantPolicy.timerRequested(text)) {
             val seconds = LockedAssistantPolicy.timerSeconds(text)
             if (seconds == null) {
                 finishRequest("Укажи точное время таймера от одной секунды до одного часа.", speak)
@@ -1790,6 +1793,8 @@ class NoxService : Service() {
         if (screenRequest) {
             val refusal = when {
                 loaded?.vision != true -> "Для анализа экрана запусти локальную модель с поддержкой изображений."
+                screenFrame == null && (!inPlace || prepareAgent == null) ->
+                    "Задай вопрос из панели Нокса поверх приложения, которое нужно увидеть."
                 screenFrame == null && NoxNavigationService.current == null ->
                     "Для анализа экрана включи службу навигации Нокс в специальных возможностях Android."
                 else -> null
@@ -1848,6 +1853,7 @@ class NoxService : Service() {
             publish()
             return
         }
+        if (document != null) attachedDocument = null
         runTimedWork("Думаю…", {
             traceMemory("request_start")
             val start = SystemClock.elapsedRealtime()

@@ -15,6 +15,8 @@ class RequestRouterTest {
     @Test fun explicitInterfaceActionsUseAgent() {
         noClassifier("Открой Telegram и напиши Сане привет", RequestMode.AGENT)
         noClassifier("Прочитай экран", RequestMode.AGENT)
+        noClassifier("Найди видеокарту на Авито и сравни два объявления", RequestMode.AGENT)
+        noClassifier("Объясни, как искать видеокарту на Авито", RequestMode.CHAT)
     }
     @Test fun imageRequestsDoNotUseAgent() {
         noClassifier("Открой Telegram", RequestMode.CHAT, true)
