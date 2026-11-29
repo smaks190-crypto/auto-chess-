@@ -123,5 +123,24 @@ with sync_playwright() as playwright:
     page.get_by_text('В новом чате', exact=True).wait_for()
     assert partial.count() == 1
     assert page.locator('#prompt').input_value() == 'Другой'
+    page.locator('[data-tab=settings]').click()
+    page.evaluate("chatState('2')")
+    page.get_by_text('ChatGPT', exact=True).click()
+    page.locator('#chatGptSignIn').click()
+    page.wait_for_function("commands.some(command => command.op === 'chatgpt_sign_in')")
+    page.evaluate("""chatState('2', {chatGptConnected:true, chatGptAccount:'QA',
+      chatGptSelected:'gpt-6.2-sol', chatGptModels:[{id:'gpt-6.2-sol',name:'GPT'}]})""")
+    page.locator('#chatGptAgent').click()
+    page.wait_for_function("commands.some(command => command.op === 'chatgpt_agent' && command.enabled === true)")
+    assert page.locator('#chatGptModel').input_value() == 'gpt-6.2-sol'
+    page.locator('#chatGptProbe').click()
+    page.wait_for_function("commands.some(command => command.op === 'chatgpt_probe')")
+    page.locator('#chatGptDisconnect').click()
+    page.wait_for_function("commands.some(command => command.op === 'chatgpt_disconnect')")
+    page.locator('[data-tab=actions]').click()
+    page.locator('[data-filter=all]').click()
+    page.evaluate("""chatState('2', {tasks:[{id:'42',title:'Тест восстановления',detail:'Сеанс прервался',state:'interrupted',canResume:true}]})""")
+    page.get_by_role('button', name='Возобновить').click()
+    page.wait_for_function("commands.some(command => command.op === 'resume_task' && command.task === '42')")
     assert not errors, errors
     print('WebView regression passed')

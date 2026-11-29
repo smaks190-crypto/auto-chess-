@@ -171,6 +171,18 @@
 <div class="sectionhead"><div><h1>Настройки</h1></div></div>
 
 <h2 class="settingsHeading">Ассистент</h2>
+<details class="card settingsGroup">
+ <summary><div class="settingsTitle"><svg><use href="#i-chat"/></svg><div><h3>ChatGPT</h3><small id="chatGptStatus">Локальная модель Нокс</small></div></div><svg class="foldArrow"><use href="#i-down"/></svg></summary>
+ <p class="smallNote" id="chatGptAccount" hidden></p>
+ <button class="btn full" id="chatGptSignIn">Войти через ChatGPT</button>
+ <div id="chatGptConfig" hidden>
+  <label class="fieldLabel" for="chatGptModel">Модель ChatGPT</label>
+  <select class="modelSelect" id="chatGptModel"></select>
+  <div class="rowline"><div><strong>GPT для поручений</strong><small>Текст поручения и описание доступных действий передаются в ChatGPT.</small></div><button class="switch" role="switch" id="chatGptAgent" aria-label="GPT для поручений" aria-checked="false"></button></div>
+  <button class="btn full" id="chatGptProbe">Проверить подключение</button>
+  <div class="settingsPair"><button class="btn" id="chatGptRefresh">Обновить модели</button><button class="btn" id="chatGptDisconnect">Отключить</button></div>
+ </div>
+</details>
 <div class="card modelCard">
  <div class="modelrow"><div class="mark"><svg><use href="#i-chip"/></svg></div><div><h3 id="loadedModel">Модель не подключена</h3><p id="modelDetails">Подключение к ядру</p></div><span class="dot" id="modelReadyDot"></span></div>
  <div class="rowline"><div><strong>Мышление</strong><small>Бюджет токенов для чата</small></div><button class="chip active" id="effortSettings"><span id="effortSettingLabel">Авто</span><svg><use href="#i-down"/></svg></button></div>
@@ -255,14 +267,14 @@ const $=id=>document.getElementById(id), qa=(s,r=document)=>[...r.querySelectorA
 const S={tab:'chat',effort:0,agent:false,vision:false,context:0,filter:'all',actions:[],busy:false,run:0,seq:0};
 const MODELS=['Gemma 4 E2B','Qwen 3.5 2B','Qwen 3.5 4B'];S.model=0;
 const E=[['Авто','Выбор по сложности',2],['Быстро','Короткий ответ',1],['Стандарт','Баланс скорости',3],['Глубоко','Сложные задачи',4]];
-const statusNames={stopped:'Отменено',proposed:'Ожидает',running:'Выполняется',verified:'Проверено',nochange:'Без изменений',failed:'Ошибка',rejected:'Отклонено'};
+const statusNames={waiting_network:'Ждёт сеть',paused_locked:'Ждёт разблокировки',interrupted:'Прервано',uncertain:'Нужна проверка',stopped:'Отменено',proposed:'Ожидает',running:'Выполняется',verified:'Проверено',nochange:'Без изменений',failed:'Ошибка',rejected:'Отклонено'};
 let lastDraw=0,toastTimer, runTimer, imgURL, audioCtx, mediaStream, analyzer, raf, micRequest=0;
 function toast(s){const t=$('toast');text(t,s);t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.classList.remove('show');text(t,'')},3200)}
 function updatePageTitle(){text($('pageTitle'),S.tab==='chat'?(nativeState?.chatTitle||'N.O.X'):'N.O.X')}
 function tab(t){if(!['chat','actions','settings'].includes(t))t='chat';S.tab=t;updatePageTitle();$('composerTools').open=false;$('chatMenu').open=false;$('historyAccess').hidden=$('chatMenu').hidden=t!=='chat';qa('.screen').forEach(e=>e.hidden=e.id!==`screen-${t}`);qa('[data-tab]').forEach(e=>{e.classList.toggle('active',e.dataset.tab===t);if(e.dataset.tab===t)e.setAttribute('aria-current','page');else e.removeAttribute('aria-current')});positionFloat()}
 function positionFloat(){const b=$('floating');if(!b.style.top){const n=document.querySelector('.nav').offsetHeight,c=S.tab==='chat'?document.querySelector('.composerArea').offsetHeight:0;b.style.bottom=(n+c+14)+'px'}}
 qa('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));qa('[data-go]').forEach(b=>b.onclick=()=>tab(b.dataset.go));
-function mode(v){S.agent=v;$('mode').classList.toggle('agent',v);$('mode').setAttribute('aria-pressed',String(v));text($('mode').querySelector('span'),v?'Агент':'Чат')}$('mode').onclick=()=>mode(!S.agent);
+function mode(v){S.agent=v;$('mode').classList.toggle('agent',v);$('mode').setAttribute('aria-pressed',String(v));text($('mode').querySelector('span'),v?(nativeState?.chatGptAgent?'Агент · GPT':'Агент'):'Чат')}$('mode').onclick=()=>mode(!S.agent);
 function setEff(effort,model=S.model){
  S.effort=effort;
  S.model=model;
@@ -464,7 +476,16 @@ function renderActions(){
  if(!arr.length){const d=document.createElement('div');d.className='empty';text(d,S.filter==='all'?'В этом сеансе пока нет действий.':'Нет действий с таким статусом.');list.append(d)}
  arr.slice().reverse().forEach(a=>{const c=document.createElement('article');c.className='card';c.dataset.state=a.state;
  const head=document.createElement('div');head.className='cardhead';const i=document.createElement('div');i.className='actionicon';i.innerHTML=icon('act');const body=document.createElement('div');body.className='acttitle';const h=document.createElement('h3');text(h,a.title);const p=document.createElement('p');text(p,a.detail);body.append(h,p);
- const badge=document.createElement('span');badge.className='state '+a.state;text(badge,a.state==='event'?'Событие':(statusNames[a.state]||'Событие'));head.append(i,body,badge);c.append(head);list.append(c)})
+ const badge=document.createElement('span');badge.className='state '+a.state;text(badge,a.state==='event'?'Событие':(statusNames[a.state]||'Событие'));head.append(i,body,badge);c.append(head);
+ if(a.canResume){
+   const resume=document.createElement('button');
+   resume.className='btn full';
+   resume.textContent='Возобновить';
+   resume.disabled=S.busy;
+   resume.onclick=()=>request('resume_task',{task:a.id});
+   c.append(resume);
+ }
+ list.append(c)})
 }
 qa('[data-filter]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.filter;qa('[data-filter]').forEach(e=>{e.classList.toggle('active',e===b);e.setAttribute('aria-pressed',String(e===b))});renderActions()});
 function sw(id,v){$(id).setAttribute('aria-checked',String(!!v))}
@@ -515,7 +536,34 @@ function renderMetrics(st){
  text($('metricsStatus'),ramOK||cpu!==null||validMetric(st.processPss)||battery!==null?'ОБНОВЛЕНО':'НЕТ ДАННЫХ');
  metricExpiry=setTimeout(()=>{if(S.tab==='settings')resetDeviceMetrics()},6500);
 }
+$('chatGptSignIn').onclick=()=>request('chatgpt_sign_in');
+$('chatGptRefresh').onclick=()=>request('chatgpt_models');
+$('chatGptProbe').onclick=()=>request('chatgpt_probe');
+$('chatGptDisconnect').onclick=()=>request('chatgpt_disconnect');
+$('chatGptAgent').onclick=()=>request('chatgpt_agent',{enabled:$('chatGptAgent').getAttribute('aria-checked')!=='true'});
+$('chatGptModel').onchange=()=>request('chatgpt_model',{model:$('chatGptModel').value});
+function renderChatGpt(st){
+ const connected=!!st.chatGptConnected,busy=!!(st.chatGptBusy||st.busy);
+ text($('chatGptStatus'),st.chatGptStatus||(connected?'Аккаунт подключён':'Вход и модель для поручений'));
+ text($('chatGptAccount'),st.chatGptAccount||'');
+ $('chatGptAccount').hidden=!connected||!st.chatGptAccount;
+ $('chatGptConfig').hidden=!connected;
+ $('chatGptSignIn').hidden=connected;
+ const select=$('chatGptModel'), models=st.chatGptModels||[];
+ const key=JSON.stringify(models);
+ if(select.dataset.models!==key){
+   select.dataset.models=key;
+   select.replaceChildren(...models.map(model=>new Option(model.name,model.id)));
+ }
+ if(st.chatGptSelected)select.value=st.chatGptSelected;
+ for(const id of ['chatGptSignIn','chatGptRefresh','chatGptDisconnect'])$(id).disabled=busy;
+ select.disabled=busy||!models.length;
+ $('chatGptProbe').disabled=busy||!models.length;
+ sw('chatGptAgent',st.chatGptAgent);
+ $('chatGptAgent').disabled=busy||!models.length;
+}
 function renderSettings(st){
+ renderChatGpt(st);
  const busy=!!st.busy;
  const selected=Number.isInteger(st.selectedModel)?st.selectedModel:st.modelIndex;
  if(Number.isInteger(selected))$('selectedModel').value=String(selected);
@@ -696,7 +744,7 @@ function receive(st){
  if($('effortSheet').hidden&&!choicePending)restoreChoice();
  text($('kernelStatus'),st.status||'Локальное ядро');$('kernelDot').classList.toggle('green',!!st.connected&&!st.busy);
  text($('loadedModel'),st.modelName);text($('modelDetails'),st.modelDetails);
- renderSettings(st);
+ renderSettings(st);mode(S.agent);
  sw('bgToggle',st.background);sw('btToggle',st.bluetooth);text($('micRoute'),st.micRoute||'Вход выбирает Android');
  receiveVoice(st);
  $('dictationMic').disabled=S.busy||!!pendingSend||choicePending;
@@ -705,8 +753,8 @@ function receive(st){
  $('effortBtn').disabled=S.busy||choicePending;$('effortSettings').disabled=S.busy||choicePending;
  $('btToggle').disabled=S.busy;
  renderChat(st);renderImage(st);
- const actionsKey=JSON.stringify([st.tasks,st.events]);if(actionsKey!==S.eventsKey||S.oldGenerating!==st.generating){
-   S.eventsKey=actionsKey;S.oldGenerating=st.generating;S.actions=(st.tasks||[]).map(task=>({title:task.title,detail:task.detail,state:task.state}));
+ const actionsKey=JSON.stringify([st.tasks,st.events,st.busy]);if(actionsKey!==S.eventsKey||S.oldGenerating!==st.generating){
+   S.eventsKey=actionsKey;S.oldGenerating=st.generating;S.actions=(st.tasks||[]).map(task=>({id:task.id,title:task.title,detail:task.detail,state:task.state,canResume:task.canResume}));
    if(!S.actions.length)S.actions=(st.events||[]).map(e=>{
     const verified=/finish_verified=true|launch_verified=true|outcome=Verified(?:\b|$)/.test(e),failed=/finish_verified=false|finish=unsupported_goal|outcome=(?:Rejected|Unverified|Failed|Denied)/.test(e);
     return {title:verified?'Подтверждённый результат':failed?'Результат не подтверждён':'Событие агента',detail:e,state:verified?'verified':failed?'failed':st.generating?'running':'event'}

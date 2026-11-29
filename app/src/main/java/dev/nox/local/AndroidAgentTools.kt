@@ -45,7 +45,9 @@ internal class AndroidAgentTools(
     announce: (String) -> Unit,
     private val canLaunchDirectly: () -> Boolean = { false },
     private val goal: GoalState = GoalState(""),
-    private val onResultVerified: () -> Unit = {}
+    private val onResultVerified: () -> Unit = {},
+    private val beforeMutation: () -> Unit = {},
+    private val mutationObserved: (AgentDecision.Tool, ToolOutcome) -> Unit = { _, _ -> }
 ) {
     private val actionGate = AgentActionGate(cancelled, announce)
     private val main = Handler(Looper.getMainLooper())
@@ -363,6 +365,54 @@ internal class AndroidAgentTools(
         }
         if (outcome !is ToolOutcome.Ok) return null
         return snapshot?.let { goal.finish(goalObservation(it)) }?.also { onResultVerified() }
+    }
+
+    /** The only automatic replay substitute: inspect a previously observed target without dispatch. */
+    fun reobserveRecoveredLaunch(pkg: String): Boolean {
+        if (!permitted(pkg) || !permissions.allowed(pkg)) return false
+        return ui {
+            val root = screenRoot() ?: return@ui false
+            checkActive()
+            permissions.allowed(pkg) && root.packageName?.toString() == pkg
+        }
+    }
+
+    /** A capability projection for GPT. Raw screen contents and arbitrary app inventory stay on device. */
+    fun cloudObservation(): String {
+        val screen = snapshot
+        val calculator = "com.sec.android.app.popupcalculator"
+        val resourcePrefix = "$calculator:id/calc_keypad_btn_"
+        val safeCalculatorKeys = (0..9).map { "0$it" }.toSet() + setOf("add", "sub", "equal", "clear")
+        return buildString {
+            if (goal.arithmetic && calculator in apps) appendLine("Известный калькулятор: $calculator")
+            if (screen == null) {
+                appendLine("Свежего наблюдения нет.")
+            } else {
+                for (node in screen.nodes) {
+                    if (!node.enabled || !node.clickable || node.editable) continue
+                    val key = node.resource.removePrefix(resourcePrefix)
+                    append(node.id)
+                    if (screen.pkg == calculator && node.resource.startsWith(resourcePrefix) &&
+                        key in safeCalculatorKeys) append(" · ").append(key)
+                    appendLine()
+                }
+            }
+        }
+    }
+
+    fun cloudWindowAnchor(): Pair<String, Int>? = ui {
+        val root = screenRoot() ?: return@ui null
+        root.packageName?.toString().orEmpty() to root.windowId
+    }
+
+    fun verifyCloudDecision(anchor: Pair<String, Int>?, decision: AgentDecision) {
+        checkActive()
+        if (decision !is AgentDecision.Tool || decision.name in setOf("apps", "observe")) return
+        if (anchor == null || cloudWindowAnchor() != anchor)
+            throw AgentDenied("Экран изменился за время планирования. Действие не выполнено.")
+        val saved = snapshot ?: return
+        if (ui { readScreen() } != saved)
+            throw AgentDenied("Экран изменился за время планирования. Действие не выполнено.")
     }
 
     private fun observe(): String {
@@ -799,6 +849,17 @@ internal class AndroidAgentTools(
     }
 
     fun execute(action: AgentDecision.Tool): ToolOutcome {
+        checkActive()
+        if (action.name in setOf("apps", "observe")) return executeAllowed(action)
+        // Writing the intent on the worker before final local guards makes a crash conservative.
+        // A restored pending action is never replayed, even if it actually stopped at a guard.
+        beforeMutation()
+        val result = executeAllowed(action)
+        mutationObserved(action, result)
+        return result
+    }
+
+    private fun executeAllowed(action: AgentDecision.Tool): ToolOutcome {
         checkActive()
         if (calcPlan != null && action.name != "click") {
             calcPlan?.revoke()

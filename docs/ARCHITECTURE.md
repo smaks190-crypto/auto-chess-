@@ -24,3 +24,10 @@ Reference patterns: public OpenAI Responses conversation state/function outputs/
 
 ### Independent chat branches (schema v2)
 An explicit edit or regeneration creates a new chat containing the prefix before the selected user request and a copy of that request (or edited text). The original chat is untouched. Migration marks all historical replies as unknown/other. Only actual completed text-only model replies are marked chat, permitting regeneration. Branch generation calls the local model directly, with no native commands, network calls, screen capture, attachments or agent tools. A later normal send in the new branch uses the ordinary guarded router. UI message identifiers are strict positive decimal strings. Parent chat/message metadata is informational, not a cascading dependency.
+
+
+## ChatGPT Plan and task recovery
+
+N.O.X. uses the system browser for the documented Sign in with ChatGPT flow. A loopback callback belongs to one authorization attempt. The app checks PKCE, callback state, token permissions and signed identity before saving credentials in an Android Keystore-encrypted record. Agent mode can opt into the selected account model. The cloud planner gets the current request and a capability projection assembled from current observations. Chat history, raw screen text and images stay on the handset. Deterministic tools, dispatch authorization and postcondition checks run locally.
+
+The separate task journal records the current chat, the request and provider, and writes mutation intent before dispatch. A pending intent survives a process restart as an uncertain outcome. N.O.X. never replays a pending mutation. A previously observed launch can be independently verified against a fresh foreground observation. Tasks interrupted before any mutation may resume from the Actions screen after the user opens N.O.X. and it rechecks the task scope and permissions. Losing the connection can briefly pause cloud planning. Verified local actions retain the existing foreground service and stop affordance.

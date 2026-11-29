@@ -191,6 +191,10 @@ internal class AgentCore(
                     break
                 } catch (e: AgentFormatException) {
                     formatError = e.message ?: "Некорректный формат ответа"
+                } catch (e: AgentDenied) {
+                    return e.message ?: "Задача остановлена."
+                } catch (e: ChatGptPlanningUnavailable) {
+                    throw e
                 } catch (e: Exception) {
                     if (cancelled()) return "Задача отменена."
                     return finish("Не удалось получить решение модели: " + (e.message ?: "ошибка генерации").take(180))

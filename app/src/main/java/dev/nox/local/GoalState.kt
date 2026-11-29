@@ -55,6 +55,7 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
         val ru = "(?:(?:открой|запусти) калькулятор и (?:посчитай|вычисли|рассчитай|сложи)\\s+$expr(?:\\s+(?:кнопками|с помощью кнопок))?|(?:посчитай|вычисли|рассчитай)\\s+$expr\\s+в калькуляторе)"
         Regex("(?:$en|$ru)[.!]?").matches(normalized.trim())
     }
+    val exactArithmetic: Boolean get() = fastArithmetic
     // The existing Russian command grammar recognizes a single explicit app launch.
     // Follow-up actions and unknown requests remain on the ordinary guarded path.
     val directOpenTarget: String? = if (searchRequest == null && telegramDraft == null && !telegramOpenWrite && !explicitClick)

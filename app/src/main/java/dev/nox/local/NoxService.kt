@@ -10,6 +10,8 @@ import android.content.res.Configuration
 import android.speech.tts.UtteranceProgressListener
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.*
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
@@ -402,17 +404,75 @@ class NoxService : Service() {
         private set
     internal var attachedImage: File? = null
         private set
-    internal data class ActionEntry(val title: String, val detail: String, val state: String)
-    private val completedActions = ArrayDeque<ActionEntry>()
+    internal data class ActionEntry(
+        val id: Long, val title: String, val detail: String, val state: String, val canResume: Boolean
+    )
+    private val taskJournal by lazy { TaskJournal(applicationContext) }
+    private var storedActions = emptyList<TaskJournal.Entry>()
+    private var currentActionId: Long? = null
     private var currentAction: String? = null
     internal val actionEntries: List<ActionEntry>
-        get() = completedActions.toList() + listOfNotNull(currentAction?.let { ActionEntry(it, status, "running") })
+        get() = storedActions.filter { it.state != "running" }.map {
+            ActionEntry(it.id, it.title, it.detail, it.state,
+                TaskRecoveryPolicy.canResume(it.state, it.pendingMutation, it.observedMutation))
+        } + listOfNotNull(currentAction?.let { ActionEntry(currentActionId ?: 0L, it, status, "running", false) })
+
+    private fun loadTaskEntries() {
+        storedActions = runCatching { taskJournal.entries(chatId) }.getOrDefault(emptyList())
+    }
+
+    private fun showAction(id: Long, title: String) {
+        currentActionId = id
+        currentAction = title.take(120)
+    }
 
     private fun finishAction(detail: String, state: String) {
-        val title = currentAction ?: return
-        completedActions.addLast(ActionEntry(title, detail, state))
-        while (completedActions.size > 30) completedActions.removeFirst()
+        val id = currentActionId ?: return
+        runCatching { taskJournal.finish(id, detail, state) }.onFailure {
+            android.util.Log.w("NoxTaskJournal", "finish_failed " + it.javaClass.simpleName)
+        }
+        currentActionId = null
         currentAction = null
+        loadTaskEntries()
+    }
+
+    private fun recoverObservedTask() {
+        if (!unlocked()) return
+        val entry = storedActions.lastOrNull {
+            TaskRecoveryPolicy.canVerifySavedLaunch(it.state, it.pendingMutation, it.observedLaunch)
+        } ?: return
+        val pkg = entry.observedLaunch ?: return
+        val expectedChat = chatId
+        worker.execute {
+            val tools = AndroidAgentTools(applicationContext, { destroyed || !unlocked() }, announce = {})
+            val observed = runCatching { tools.reobserveRecoveredLaunch(pkg) }.getOrDefault(false)
+            if (observed && !destroyed && unlocked() &&
+                runCatching { taskJournal.verifyRecoveredLaunch(entry.id, pkg) }.getOrDefault(false)) {
+                main.post {
+                    if (!destroyed && chatId == expectedChat) {
+                        loadTaskEntries()
+                        publish()
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun resumeAction(id: Long): Boolean {
+        if (id <= 0L || destroyed || busy || !historyReady || !unlocked() ||
+            !MainActivity.isOnScreen || attachedImage != null) return false
+        val saved = runCatching { taskJournal.reopen(id, chatId) }.getOrNull() ?: return false
+        if (!unlocked() || !MainActivity.isOnScreen || (saved.preferCloud && !chatGptAgentEnabled())) {
+            val detail = if (saved.preferCloud && !chatGptAgentEnabled()) "Для возобновления включи планирование через ChatGPT."
+                else "Задача ожидает открытого чата Нокс."
+            runCatching { taskJournal.finish(id, detail, "interrupted") }
+            loadTaskEntries()
+            publish()
+            return false
+        }
+        showAction(id, saved.request)
+        ask(saved.request, forceAgent = saved.forceAgent, resumedActionId = id, resumedCloud = saved.preferCloud)
+        return true
     }
 
     private val agentEvents = ArrayDeque<String>()
@@ -463,6 +523,7 @@ class NoxService : Service() {
         chatMessageCount = count
         history.clear(); history.addAll(rows)
         partial = ""
+        loadTaskEntries()
     }
     private fun appendHistory(turn: Turn): Boolean {
         if (!historyReady) { status = "Хранилище чатов недоступно"; publish(); return false }
@@ -488,7 +549,7 @@ class NoxService : Service() {
             visibleLimit = ChatArchive.PAGE
             loadChat(select())
             attachedImage?.delete(); attachedImage = null
-            agentEvents.clear(); completedActions.clear()
+            agentEvents.clear()
             assistantReply = ""
             assistantResultVisible = false
             pendingHistoryResponse = false
@@ -514,7 +575,7 @@ class NoxService : Service() {
             historyReady = false; status = "Ветка сохранена, перезапусти Нокс."; publish(); return false
         }
         val request = history.last().takeIf { it.user }?.text ?: return false
-        agentEvents.clear(); completedActions.clear()
+        agentEvents.clear()
         assistantReply = ""; assistantResultVisible = false
         partial = ""; elapsedMs = null; decodeStats = null
         pendingHistoryResponse = true
@@ -553,7 +614,7 @@ class NoxService : Service() {
     }
     internal fun newChat() = changeChat { chatArchive.newChat() }
     internal fun openChat(id: String) = changeChat { chatArchive.open(id) }
-    internal fun deleteChat() = changeChat { chatArchive.delete(chatId) }
+    internal fun deleteChat() = changeChat { taskJournal.clear(chatId); chatArchive.delete(chatId) }
     internal fun loadOlderMessages() {
         if (!historyReady || busy || !unlocked() || history.size >= chatMessageCount) return
         runCatching {
@@ -587,7 +648,9 @@ class NoxService : Service() {
     override fun onCreate() {
         super.onCreate()
         main.post(perceptionTick)
+        runCatching { taskJournal.restore() }
         restoreHistory()
+        recoverObservedTask()
         val screenFilter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
@@ -1432,24 +1495,84 @@ class NoxService : Service() {
         return id
     }
 
-    internal fun ask(command: String, image: File? = null, speak: Boolean = false, deep: Boolean = false, thinkingBudget: Int = if (deep) 1024 else 0, forceAgent: Boolean = false, inPlace: Boolean = false, prepareAgent: (() -> Boolean)? = null) {
+    private fun chatGptAgentEnabled() = getSharedPreferences("nox_ui", MODE_PRIVATE).getBoolean("chatgpt_agent", false)
+
+    internal fun canPlanWithChatGpt(command: String): Boolean =
+        chatGptAgentEnabled() &&
+            (GoalState(command).exactArithmetic || RequestRouter.route(command, false) { "" } == RequestMode.AGENT)
+
+    private fun waitForPlannerNetwork(stop: () -> Boolean) {
+        val network = getSystemService(ConnectivityManager::class.java)
+        val minimum = SystemClock.elapsedRealtime() + 700L
+        val deadline = minimum + 8_000L
+        while (!stop() && unlocked() && SystemClock.elapsedRealtime() < deadline) {
+            val validated = runCatching {
+                network?.let {
+                    it.getNetworkCapabilities(it.activeNetwork)
+                        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                } == true
+            }.getOrDefault(false)
+            if (validated && SystemClock.elapsedRealtime() >= minimum) return
+            try {
+                Thread.sleep(200)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw AgentDenied("Ожидание соединения отменено.")
+            }
+        }
+        if (stop() || !unlocked()) throw AgentDenied("Ожидание соединения отменено.")
+        throw ChatGptPlanningUnavailable("Соединение с ChatGPT не восстановилось.", retryable = true)
+    }
+
+    internal fun ask(command: String, image: File? = null, speak: Boolean = false, deep: Boolean = false,
+                     thinkingBudget: Int = if (deep) 1024 else 0, forceAgent: Boolean = false,
+                     inPlace: Boolean = false, prepareAgent: (() -> Boolean)? = null,
+                     resumedActionId: Long? = null, resumedCloud: Boolean? = null) {
         val text = command.trim()
-        if (text.isEmpty() || busy || destroyed || !unlocked()) return
+        if (text.isEmpty() || busy || destroyed || !unlocked()) {
+            if (resumedActionId != null) finishAction("Задача ожидает открытого чата Нокс.", "interrupted")
+            return
+        }
         assistantResultVisible = false
         if (activeSpeech != null || speaking) stopSpeech()
         if (listening) stopListening()
         if (text.length > 2000) { status = "Команда слишком длинная"; publish(); return }
-        val context = history.map { ContextTurn(it.user, it.text, it.state == "complete") }
+        val earlier = if (resumedActionId == null) history else {
+            val ownTurn = history.indexOfLast { it.user && it.text == text }
+            if (ownTurn >= 0) history.take(ownTurn) else history
+        }
+        val context = earlier.map { ContextTurn(it.user, it.text, it.state == "complete") }
         // Preserve the existing smaller agent context; only current request authorizes actions.
         val previous = ConversationContext.previous(context.takeLast(4), 1400)
         val voiceToken = voiceEpoch
-        if (!appendHistory(Turn(true, text))) return
+        if (resumedActionId == null && !appendHistory(Turn(true, text))) return
         pendingHistoryResponse = true
         partial = ""; elapsedMs = null; decodeStats = null
+        val taskChat = chatId
+        var actionId = resumedActionId
         var actionVerified = false
+        var actionDetail: String? = null
+        var plannerInterrupted = false
+        fun openAction(cloud: Boolean = false): Boolean {
+            if (actionId != null) return true
+            val id = runCatching { taskJournal.start(taskChat, text, forceAgent, cloud) }.getOrNull() ?: return false
+            actionId = id
+            showAction(id, text)
+            return true
+        }
         fun finishRequest(answer: String, say: Boolean, kind: String = "other") {
             if (inPlace) assistantReply = answer
-            finishAction(answer.take(400), if (actionVerified) "verified" else "failed")
+            val actionState = when {
+                actionVerified -> "verified"
+                plannerInterrupted -> "interrupted"
+                else -> "failed"
+            }
+            val detail = actionDetail ?: when (actionState) {
+                "verified" -> "Результат подтверждён свежим наблюдением."
+                "interrupted" -> "Планирование остановлено. Проверь экран перед новым запросом."
+                else -> "Задача завершилась без подтверждённого результата."
+            }
+            finishAction(detail, actionState)
             complete(answer, say, kind)
         }
         if (image == null) ExtraTools.parse(text)?.let { extra ->
@@ -1498,16 +1621,26 @@ class NoxService : Service() {
                 else -> null
             }
             if (refusal != null) {
-                currentAction = text.take(120)
+                openAction()
+                actionDetail = refusal
                 finishRequest(refusal, speak)
                 return
             }
         }
         val originalGoal = GoalState(text)
         val deterministic = !screenRequest && image == null && originalGoal.requiresNoModel
-        if (deterministic || (forceAgent && image == null && !screenRequest)) currentAction = text.take(120)
+        val preferCloud = !screenRequest && image == null && !deterministic &&
+            (resumedCloud ?: chatGptAgentEnabled())
+        val explicitAgent = !screenRequest && image == null &&
+            (forceAgent || (preferCloud && originalGoal.exactArithmetic) ||
+                RequestRouter.route(text, false) { "" } == RequestMode.AGENT)
+        if ((deterministic || explicitAgent) && !openAction(preferCloud)) {
+            finishRequest("Не удалось сохранить задачу. Действия не начаты.", speak)
+            return
+        }
+        val canSkipLocalModel = deterministic || (preferCloud && explicitAgent)
         // Load only an existing selected local file. No implicit downloads/imports.
-        val lazyConfig = if (!deterministic && loaded == null) {
+        val lazyConfig = if (!canSkipLocalModel && loaded == null) {
             val prefs = getSharedPreferences("nox_ui", MODE_PRIVATE)
             val index = prefs.getInt("model_index", 0).coerceIn(ModelDownload.catalog.indices)
             val pkg = ModelDownload.catalog[index]
@@ -1516,7 +1649,7 @@ class NoxService : Service() {
                 prefs.getBoolean("vision", true) && pkg.vision, file.name.startsWith(pkg.key + ".imported.")) else null
         } else null
         val config = loaded ?: lazyConfig
-        if (!deterministic && (config == null || (image != null && !config.vision))) {
+        if (!canSkipLocalModel && (config == null || (image != null && !config.vision))) {
             finishRequest(if (config == null) "Локальный файл модели не найден. Выбери модель в настройках." else "Выбранная модель не поддерживает изображения.", speak)
             return
         }
@@ -1539,6 +1672,7 @@ class NoxService : Service() {
             val start = SystemClock.elapsedRealtime()
             val deadline = SystemClock.elapsedRealtime() + 240_000L
             val stop = { destroyed || generationCancelled || SystemClock.elapsedRealtime() >= deadline ||
+                (preferCloud && (!unlocked() || !chatGptAgentEnabled())) ||
                 (inPlace && !AssistantVoiceCommand.canRunAgent(AssistantHandoff.active(this), unlocked())) ||
                 (screenRequest && (!unlocked() || !LivePerception.active || LivePerception.epoch != captureEpoch)) }
             if (lazyConfig != null) {
@@ -1560,7 +1694,7 @@ class NoxService : Service() {
                 }
             }
             val routeStart = SystemClock.elapsedRealtime()
-            val mode = if (screenRequest) RequestMode.CHAT else if (deterministic || (forceAgent && image == null)) RequestMode.AGENT else RequestRouter.route(text, image != null) { classificationPrompt ->
+            val mode = if (screenRequest) RequestMode.CHAT else if (deterministic || explicitAgent) RequestMode.AGENT else RequestRouter.route(text, image != null) { classificationPrompt ->
                 model.classifyRequest(classificationPrompt, stop)
             }
             android.util.Log.i("NoxLatency", "route=$mode elapsedMs=" + (SystemClock.elapsedRealtime() - routeStart))
@@ -1577,26 +1711,55 @@ class NoxService : Service() {
             } else if (mode == RequestMode.AGENT && stop()) {
                 "Задача отменена."
             } else if (mode == RequestMode.AGENT) {
-                val inferredSearch = if (!deterministic && image == null && unlocked() &&
+                val journalId = actionId ?: taskJournal.start(taskChat, text, forceAgent, preferCloud)
+                main.post { if (!destroyed) showAction(journalId, text) }
+                val inferredSearch = if (!preferCloud && !deterministic && image == null && unlocked() &&
                     !originalGoal.arithmetic && !originalGoal.searchNavigation && !originalGoal.telegramDraftGoal &&
                     !originalGoal.telegramOpenWrite) model.interpretSearch(text, stop) else null
                 val goal = inferredSearch?.let { GoalState(text, it) } ?: originalGoal
                 main.post {
                     if (!destroyed && generating && !generationCancelled) {
                         agentRunning = true
-                        currentAction = text.take(120)
                         assistantResultVisible = inPlace && prepareAgent != null
                         status = "Анализирую задачу…"
                         publish()
                     }
                 }
+                var pendingMutation = false
                 val tools = AndroidAgentTools(applicationContext, stop, goal = goal,
                     announce = { label -> announceAgent(label, stop) },
                     canLaunchDirectly = {
                         MainActivity.isVisible ||
                             ((background || agentRunning) && bubble != null && Settings.canDrawOverlays(this))
                     },
-                    onResultVerified = { actionVerified = true })
+                    onResultVerified = {
+                        if (pendingMutation) {
+                            taskJournal.resolveMutation(journalId, observedEffect = true)
+                            pendingMutation = false
+                        }
+                        actionVerified = true
+                    },
+                    beforeMutation = {
+                        taskJournal.beforeMutation(journalId)
+                        pendingMutation = true
+                    },
+                    mutationObserved = { decision, outcome ->
+                        when (outcome) {
+                            is ToolOutcome.Ok -> {
+                                val observedLaunch = outcome.pkg?.takeIf {
+                                    decision.name == "launch" && goal.directOpenTarget != null &&
+                                        decision.arg == it
+                                }
+                                taskJournal.resolveMutation(journalId, observedEffect = true, observedLaunch = observedLaunch)
+                                pendingMutation = false
+                            }
+                            is ToolOutcome.RejectedBeforeAction, is ToolOutcome.NeedsUserTap -> {
+                                taskJournal.resolveMutation(journalId, observedEffect = outcome is ToolOutcome.NeedsUserTap)
+                                pendingMutation = false
+                            }
+                            else -> Unit
+                        }
+                    })
                 val executeGoal: ((String) -> AgentDecision) -> String = { decide ->
                 AgentCore(
                     decide = decide,
@@ -1630,7 +1793,39 @@ class NoxService : Service() {
                 ).run(text, previous)
                 }
                 if (deterministic || inferredSearch != null) executeGoal { error("Verified deterministic goal must not invoke a model") }
-                else model.withAgentPlanner(stop, shortDecisions = goal.arithmetic, block = executeGoal)
+                else if (preferCloud) {
+                    val planner = ChatGptPlanner(applicationContext)
+                    try {
+                        planner.withPlanner(text, tools::cloudObservation, stop) { decide ->
+                            executeGoal { prompt ->
+                                if (pendingMutation)
+                                    throw AgentDenied("Результат предыдущего действия не подтверждён. Проверь экран.")
+                                val anchor = tools.cloudWindowAnchor()
+                                val decision = try {
+                                    decide(prompt)
+                                } catch (error: ChatGptPlanningUnavailable) {
+                                    if (!error.retryable || stop()) throw error
+                                    main.post {
+                                        if (!destroyed && !generationCancelled) {
+                                            status = "Жду соединение с ChatGPT…"
+                                            publish()
+                                        }
+                                    }
+                                    waitForPlannerNetwork(stop)
+                                    if (tools.cloudWindowAnchor() != anchor)
+                                        throw AgentDenied("Экран изменился за время ожидания соединения. Действие не выполнено.")
+                                    decide(prompt)
+                                }
+                                tools.verifyCloudDecision(anchor, decision)
+                                decision
+                            }
+                        }
+                    } catch (error: ChatGptPlanningUnavailable) {
+                        plannerInterrupted = error.retryable
+                        actionDetail = error.message
+                        error.message ?: "Планирование с ChatGPT остановлено."
+                    }
+                } else model.withAgentPlanner(stop, shortDecisions = goal.arithmetic, block = executeGoal)
             } else {
                 val result = model.chat(if (inPlace) "Ответь на запрос текстом. Не заявляй о выполнении внешних действий или поиске, которых не было.\n" + prompt else prompt, image, thinkingBudget > 0, stop, thinkingBudget = thinkingBudget, request = text) { chunk ->
                 val now = SystemClock.elapsedRealtime()
@@ -1704,7 +1899,7 @@ class NoxService : Service() {
         publish()
     }
 
-    internal fun clearChat() = changeChat { chatArchive.clear(chatId); chatId }
+    internal fun clearChat() = changeChat { taskJournal.clear(chatId); chatArchive.clear(chatId); chatId }
 
     internal var webDictationActive = false
         private set
@@ -1962,7 +2157,10 @@ class NoxService : Service() {
         stopListening(); recognizer?.close(); recognizer = null
         stopSpeech(); removeOverlay(); tts?.shutdown()
         listener = null
-        worker.execute { runCatching { model.close() } }
+        worker.execute {
+            runCatching { model.close() }
+            runCatching { taskJournal.close() }
+        }
         worker.shutdown()
         runCatching { chatArchive.close() }
         super.onDestroy()

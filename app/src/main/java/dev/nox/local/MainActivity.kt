@@ -44,6 +44,12 @@ class MainActivity : ComponentActivity() {
     private var bound = false
     private val catalog = ModelDownload.catalog
     private val telemetryWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val chatGptWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val chatGptAuth by lazy { ChatGptAuth.get(applicationContext) }
+    private var chatGptModels = emptyList<ChatGptModel>()
+    private var chatGptStatus = ""
+    private var chatGptBusy = false
+
     private var telemetry: DeviceTelemetry? = null
     private var telemetryEpoch = 0L
     private var telemetryPending = false
@@ -719,6 +725,121 @@ class MainActivity : ComponentActivity() {
         if (id != null) service?.cancelWebDictation(id)
     }
 
+    private fun refreshChatGptModels() {
+        if (chatGptBusy || chatGptAuth.profile() == null) return
+        chatGptBusy = true
+        chatGptStatus = "Запрашиваю модели ChatGPT…"
+        renderWeb()
+        chatGptWorker.execute {
+            val modelsResult = runCatching { ChatGptPlanner(applicationContext).models() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                chatGptBusy = false
+                chatGptModels = modelsResult.getOrDefault(emptyList())
+                val profile = chatGptAuth.profile()
+                if (profile != null && chatGptModels.isNotEmpty() &&
+                    chatGptModels.none { it.slug == profile.selectedModel }) {
+                    chatGptAuth.selectModel(chatGptModels.first().slug)
+                }
+                chatGptStatus = modelsResult.exceptionOrNull()?.let {
+                    (it as? ChatGptPlanningUnavailable)?.message ?: "Модели ChatGPT недоступны"
+                } ?: if (chatGptModels.isEmpty()) "У аккаунта сейчас нет доступных моделей"
+                else "ChatGPT Plan подключён"
+                renderWeb()
+            }
+        }
+    }
+
+    private fun handleChatGptCommand(command: ObsidianCommand) {
+        if (chatGptBusy || service?.busy == true) {
+            ack(command.op, false, "Дождись завершения текущей операции")
+            return
+        }
+        when (command.op) {
+            "chatgpt_sign_in" -> {
+                chatGptBusy = true
+                chatGptStatus = "Заверши вход в браузере"
+                renderWeb()
+                chatGptAuth.signIn(
+                    onBrowser = { uri ->
+                        if (isFinishing || isDestroyed || !DeviceInteraction.unlocked(this)) {
+                            chatGptAuth.cancelSignIn()
+                        } else {
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }.onFailure {
+                                chatGptAuth.cancelSignIn()
+                                chatGptBusy = false
+                                chatGptStatus = "Не удалось открыть браузер"
+                                renderWeb()
+                            }
+                        }
+                    },
+                    onResult = { connected, message ->
+                        if (!isFinishing && !isDestroyed) {
+                            chatGptBusy = false
+                            chatGptStatus = message
+                            if (connected) {
+                                chatGptModels = emptyList()
+                                refreshChatGptModels()
+                            }
+                            renderWeb()
+                        }
+                    }
+                )
+            }
+            "chatgpt_models" -> refreshChatGptModels()
+            "chatgpt_probe" -> {
+                val profile = chatGptAuth.profile()
+                if (profile == null || chatGptModels.none { it.slug == profile.selectedModel }) {
+                    ack(command.op, false, "Сначала обнови список и выбери модель")
+                    return
+                }
+                chatGptBusy = true
+                chatGptStatus = "Проверяю ответ GPT…"
+                renderWeb()
+                chatGptWorker.execute {
+                    val result = runCatching { ChatGptPlanner(applicationContext).probe() }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        chatGptBusy = false
+                        chatGptStatus = result.fold(
+                            onSuccess = { "ChatGPT ответил: " + it },
+                            onFailure = { (it as? ChatGptPlanningUnavailable)?.message ?: "Не удалось получить ответ GPT" }
+                        )
+                        renderWeb()
+                    }
+                }
+            }
+            "chatgpt_disconnect" -> {
+                prefs.edit().putBoolean("chatgpt_agent", false).apply()
+                chatGptBusy = true
+                chatGptAuth.disconnectWithResult { revoked ->
+                    if (!isFinishing && !isDestroyed) {
+                        chatGptBusy = false
+                        chatGptModels = emptyList()
+                        chatGptStatus = if (revoked) "Аккаунт отключён" else "Сессия удалена с телефона. Отзыв доступа в ChatGPT не подтверждён."
+                        renderWeb()
+                    }
+                }
+                renderWeb()
+            }
+            "chatgpt_model" -> {
+                val allowed = chatGptModels.any { it.slug == command.text }
+                if (!allowed || !chatGptAuth.selectModel(command.text)) {
+                    ack(command.op, false, "Выбери модель из доступного списка")
+                }
+                renderWeb()
+            }
+            "chatgpt_agent" -> {
+                if (command.enabled && (chatGptModels.isEmpty() || !ChatGptPlanner(applicationContext).available())) {
+                    ack(command.op, false, "Сначала подключи ChatGPT Plan и выбери модель")
+                } else {
+                    prefs.edit().putBoolean("chatgpt_agent", command.enabled).apply()
+                }
+                renderWeb()
+            }
+        }
+    }
+
     private fun handleWebCommand(raw: String) {
         val c = ObsidianCommand.parse(raw) ?: return
         if (!::obsidian.isInitialized || isFinishing || isDestroyed) return
@@ -734,6 +855,7 @@ class MainActivity : ComponentActivity() {
         if (c.op == "page") {
             webPage = c.text
             if (webPage != "chat") closeWebDictation()
+            if (webPage == "settings" && chatGptModels.isEmpty() && chatGptStatus.isEmpty()) refreshChatGptModels()
             renderWeb(); syncTelemetry(); return
         }
         if (c.op == "voice_open") {
@@ -777,6 +899,11 @@ class MainActivity : ComponentActivity() {
         val settingsOps = setOf("search_settings", "system_assistant", "overlay_permission", "accessibility_permission",
             "model_select", "model_gpu", "model_vision", "model_load", "model_import", "model_catalog",
             "model_cancel", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "reduce_motion", "float_button")
+        if (c.op.startsWith("chatgpt_")) {
+            if (webPage != "settings") ack(c.op, false, "Открой настройки")
+            else handleChatGptCommand(c)
+            return
+        }
         if (c.op in settingsOps && webPage != "settings") { ack(c.op, false, "Открой настройки"); return }
         when (c.op) {
             "search_settings" -> {
@@ -818,6 +945,12 @@ class MainActivity : ComponentActivity() {
         if (c.op == "grants") { showAgentGrants(); return }
         if (s == null) { ack(c.op, false, "Ядро подключается"); return }
         if (c.op == "cancel") { s.cancelGeneration(); return }
+        if (c.op == "resume_task") {
+            if (webPage != "actions" || !s.resumeAction(c.messageId)) {
+                ack(c.op, false, "Поручение сейчас нельзя возобновить")
+            } else ack(c.op, true)
+            return
+        }
         if (c.op == "model_cancel") {
             if (s.progress != null) s.cancelDownload()
             return
@@ -959,6 +1092,7 @@ class MainActivity : ComponentActivity() {
             LivePerception.buffer.snapshot(android.os.SystemClock.elapsedRealtime()).frame else null
         val attachedKey = image?.let { it.name + ":" + it.lastModified() + ":" + it.length() }
             ?: frame?.let { "screen:" + LivePerception.epoch + ":" + it.contentHashCode() }.orEmpty()
+        val chatGptProfile = chatGptAuth.profile()
         val st = org.json.JSONObject()
             .put("type", "state")
             .put("connected", s != null)
@@ -967,6 +1101,15 @@ class MainActivity : ComponentActivity() {
             .put("generating", s?.generating == true)
             .put("modelIndex", loaded?.index ?: models.selectedItemPosition.coerceIn(catalog.indices))
             .put("modelName", loaded?.let { catalog[it.index].name } ?: "Модель не загружена")
+            .put("chatGptConnected", chatGptProfile != null)
+            .put("chatGptAccount", chatGptProfile?.let { it.email.ifBlank { it.name } }.orEmpty())
+            .put("chatGptSelected", chatGptProfile?.selectedModel.orEmpty())
+            .put("chatGptStatus", chatGptStatus)
+            .put("chatGptBusy", chatGptBusy)
+            .put("chatGptAgent", prefs.getBoolean("chatgpt_agent", false))
+            .put("chatGptModels", org.json.JSONArray(chatGptModels.map {
+                org.json.JSONObject().put("id", it.slug).put("name", it.name)
+            }))
             .put("modelDetails", details.text.toString())
             .put("selectedModel", selected)
             .put("selectedGpu", gpu.isChecked && !pkg.cpuOnly)
@@ -1013,7 +1156,8 @@ class MainActivity : ComponentActivity() {
             }))
             .put("events", org.json.JSONArray(s?.agentJournal.orEmpty()))
             .put("tasks", org.json.JSONArray(s?.actionEntries.orEmpty().map {
-                org.json.JSONObject().put("title", it.title).put("detail", it.detail).put("state", it.state)
+                org.json.JSONObject().put("id", it.id.toString()).put("title", it.title)
+                    .put("detail", it.detail).put("state", it.state).put("canResume", it.canResume)
             }))
         val key = st.toString()
         if (key != webStateKey) { webStateKey = key; obsidian.send(st) }
@@ -1467,6 +1611,8 @@ class MainActivity : ComponentActivity() {
         nanoProbeJob?.cancel()
         stopTelemetry()
         telemetryWorker.shutdownNow()
+        chatGptWorker.shutdownNow()
+        chatGptAuth.cancelSignIn()
         closeWebDictation()
         pendingAssistantDraft = null
         pendingAssistantCommand = null
