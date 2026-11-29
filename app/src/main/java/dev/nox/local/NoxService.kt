@@ -1651,6 +1651,52 @@ class NoxService : Service() {
         return CloudModel(slug, effort ?: "auto", account.replyKind)
     }
 
+    private fun availableVisionModel(): Loaded? {
+        loaded?.takeIf { it.vision }?.let { return it }
+        val selected = uiPrefs.getInt("model_index", 0).coerceIn(ModelDownload.catalog.indices)
+        if (ModelDownload.catalog[selected].vision && !uiPrefs.getBoolean("vision", true)) return null
+        return (listOf(selected) + ModelDownload.catalog.indices).distinct().firstNotNullOfOrNull { index ->
+            val pkg = ModelDownload.catalog[index]
+            if (!pkg.vision) return@firstNotNullOfOrNull null
+            val file = modelFile(index)
+            if (!file.isFile) return@firstNotNullOfOrNull null
+            Loaded(index, uiPrefs.getBoolean("gpu", true) && !pkg.cpuOnly, true,
+                file.name.startsWith(pkg.key + ".imported."))
+        }
+    }
+
+    /** Called on the inference worker. Keep the chosen chat engine/recipe and provider unchanged. */
+    private fun <T : Any> withVisionModel(config: Loaded, stop: () -> Boolean, use: (LocalModel) -> T): T? {
+        val active = { !stop() && unlocked() }
+        if (!active()) return null
+        if (loaded?.vision == true) return use(model)
+        return openVisionModel(config, stop)?.use { if (active()) use(it) else null }
+    }
+
+    private fun openVisionModel(config: Loaded, stop: () -> Boolean): LocalModel? {
+        val active = { !stop() && unlocked() }
+        if (!active()) return null
+        main.post { if (!destroyed && generating && !generationCancelled) {
+            status = "Запускаю локальное зрение…"
+            publish()
+        } }
+        val file = modelFile(config.index)
+        validateModel(config.index, file) { !active() }
+        if (!active()) return null
+        model.hibernate()
+        if (!active()) return null
+        val vision = LocalModel()
+        try {
+            vision.load(file, config.gpu, true)
+            if (active()) return vision
+        } catch (error: Throwable) {
+            runCatching { vision.close() }.exceptionOrNull()?.let { error.addSuppressed(it) }
+            throw error
+        }
+        vision.close()
+        return null
+    }
+
     private fun generateCloudChat(request: String, cloud: CloudModel, context: List<ContextTurn>, stop: () -> Boolean, document: ChatDocument? = null): String {
         var lastUpdate = 0L
         val previous = ConversationContext.cloudPrevious(context, cloud.replyKind)
@@ -1788,11 +1834,12 @@ class NoxService : Service() {
             return
         }
         val captureEpoch = LivePerception.epoch
-        val screenFrame = if (screenRequest && unlocked() && LivePerception.active)
+        val screenFrame = if (screenRequest && !inPlace && unlocked() && LivePerception.active)
             LivePerception.buffer.snapshot(SystemClock.elapsedRealtime()).frame else null
+        val screenVision = if (screenRequest) availableVisionModel() else null
         if (screenRequest) {
             val refusal = when {
-                loaded?.vision != true -> "Для анализа экрана запусти локальную модель с поддержкой изображений."
+                screenVision == null -> "Для анализа экрана нужна установленная локальная модель с включённым зрением."
                 screenFrame == null && (!inPlace || prepareAgent == null) ->
                     "Задай вопрос из панели Нокса поверх приложения, которое нужно увидеть."
                 screenFrame == null && NoxNavigationService.current == null ->
@@ -1821,7 +1868,7 @@ class NoxService : Service() {
             finishRequest("Не удалось сохранить задачу. Действия не начаты.", speak)
             return
         }
-        val canSkipLocalModel = deterministic || cloud != null
+        val canSkipLocalModel = deterministic || cloud != null || screenRequest
         // Load only an existing selected local file. No implicit downloads/imports.
         val lazyConfig = if (!canSkipLocalModel && loaded == null) {
             val prefs = getSharedPreferences("nox_ui", MODE_PRIVATE)
@@ -1893,10 +1940,19 @@ class NoxService : Service() {
                         else runCatching { NoxNavigationService.current?.readCurrentWindow(file) {
                             !stop() && unlocked()
                         } == true }.getOrDefault(false)
+                    android.util.Log.i("NoxVision", "route=screen capture=" +
+                        if (captured) "ready" else "unavailable")
                     if (!captured) "Свежий кадр приложения недоступен. Спроси об экране из панели Нокса поверх открытого приложения."
                     else {
-                        val result = model.chat(requireNotNull(screenPrompt), file, false, stop) {}
-                        if (stop()) "Анализ экрана отменён." else result
+                        val result = runCatching {
+                            withVisionModel(requireNotNull(screenVision), stop) { vision ->
+                                vision.chat(requireNotNull(screenPrompt), file, false, stop) {}
+                            }
+                        }.getOrNull()
+                        android.util.Log.i("NoxVision", "route=screen inference=" +
+                            if (result == null) "unavailable" else "done")
+                        if (stop()) "Анализ экрана отменён."
+                        else result ?: "Локальное зрение не удалось запустить."
                     }
                 } finally { file.delete() }
             } else if (mode == RequestMode.AGENT &&
@@ -1955,7 +2011,41 @@ class NoxService : Service() {
                             }
                             else -> Unit
                         }
-                    })
+                    },
+                    cloudRequest = if (preferCloud) text else "")
+                val inspected = mutableSetOf<Any>()
+                val plannerVision = config?.takeIf { it.vision } ?: availableVisionModel()
+                fun eligibleFrame(): Any? {
+                    if (plannerVision == null || pendingMutation || stop() || inspected.size >= 4) return null
+                    return tools.visualPlannerIdentity()?.takeIf { it !in inspected }
+                }
+                fun <T : Any> inspectFrame(route: String, analyze: (File, String) -> T?): T? {
+                    val identity = eligibleFrame() ?: return null
+                    inspected.add(identity)
+                    val file = runCatching { File.createTempFile("agent-frame-", ".jpg", cacheDir) }.getOrNull() ?: return null
+                    try {
+                        val captured = runCatching {
+                            tools.capturePlannerFrame(file) { !stop() && !pendingMutation && unlocked() }
+                        }.getOrDefault(false)
+                        android.util.Log.i("NoxVision", "route=$route capture=" + if (captured) "ready" else "unavailable")
+                        if (!captured || stop()) return null
+                        main.post { if (!destroyed && generating && !generationCancelled) {
+                            agentStep = "Смотрю на текущий экран"
+                            status = agentStep
+                            publish()
+                        } }
+                        var inference = "failed"
+                        try {
+                            val result = analyze(file, tools.visualPlannerNodes())
+                            inference = if (result != null) "done" else "unavailable"
+                            return result
+                        } finally {
+                            android.util.Log.i("NoxVision", "route=$route inference=$inference")
+                        }
+                    } finally {
+                        file.delete()
+                    }
+                }
                 val executeGoal: ((String) -> AgentDecision) -> String = { decide ->
                 AgentCore(
                     decide = decide,
@@ -1999,8 +2089,23 @@ class NoxService : Service() {
                 if (deterministic || inferredSearch != null) executeGoal { error("Verified deterministic goal must not invoke a model") }
                 else if (cloud != null) {
                     val planner = ChatGptPlanner(applicationContext)
+                    var auxiliaryVision: LocalModel? = null
                     try {
-                        planner.withPlanner(text, tools::cloudObservation, stop, cloud.slug, cloud.effort) { decide ->
+                        planner.withPlanner(text, tools::cloudObservation, stop, cloud.slug, cloud.effort,
+                            canInspect = { eligibleFrame() != null },
+                            inspect = {
+                                inspectFrame("cloud") { file, nodes ->
+                                    val roles = runCatching {
+                                        val vision = if (loaded?.vision == true) model else auxiliaryVision
+                                            ?: openVisionModel(requireNotNull(plannerVision), stop)?.also { auxiliaryVision = it }
+                                        vision?.visualClickRoles(file, nodes, text, stop)
+                                    }.getOrNull() ?: return@inspectFrame null
+                                    val projected = tools.projectVisualClickRoles(roles)
+                                    android.util.Log.i("NoxVision", "route=cloud projection=" +
+                                        if (projected) "ready" else "empty")
+                                    projected
+                                } == true
+                            }) { decide ->
                             executeGoal { prompt ->
                                 if (pendingMutation)
                                     throw AgentDenied("Результат предыдущего действия не подтверждён. Проверь экран.")
@@ -2028,8 +2133,21 @@ class NoxService : Service() {
                         plannerInterrupted = error.retryable
                         actionDetail = error.message
                         error.message ?: "Планирование с ChatGPT остановлено."
+                    } finally {
+                        runCatching { auxiliaryVision?.close() }
                     }
-                } else model.withAgentPlanner(stop, shortDecisions = goal.arithmetic, block = executeGoal)
+                } else model.withAgentPlanner(stop, shortDecisions = goal.arithmetic,
+                    canInspect = { eligibleFrame() != null },
+                    visualPlan = if (config?.vision == true) null else { step, file ->
+                        val visionConfig = requireNotNull(plannerVision)
+                        runCatching {
+                            withVisionModel(visionConfig, stop) { vision ->
+                                vision.planFromFrame(step, file, goal.arithmetic, stop)
+                            }
+                        }.getOrNull()
+                    },
+                    inspect = { analyze -> inspectFrame("local") { file, _ -> analyze(file) } },
+                    block = executeGoal)
             } else if (cloud != null) {
                 generateCloudChat(text, cloud, context, stop, document).also {
                     if (document == null && it.isNotBlank() && !stop()) replyKind = cloud.replyKind
@@ -2047,7 +2165,7 @@ class NoxService : Service() {
             }
             val elapsed = SystemClock.elapsedRealtime() - start
             traceMemory("request_end")
-            val stats = if (cloud == null && mode == RequestMode.CHAT && !stop()) model.chatStats() else null
+            val stats = if (cloud == null && !screenRequest && mode == RequestMode.CHAT && !stop()) model.chatStats() else null
             main.post {
                 if (!destroyed && !generationCancelled) { elapsedMs = elapsed; decodeStats = stats }
             }

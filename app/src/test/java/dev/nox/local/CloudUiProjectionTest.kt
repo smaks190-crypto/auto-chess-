@@ -39,4 +39,27 @@ class CloudUiProjectionTest {
         assertEquals(mapOf("9" to "04"), cloudClickRoles(calculator, listOf(key,
             key.copy(id = "10", enabled = false), key.copy(id = "bad"), key.copy(id = "11", resource = "arbitrary"))))
     }
+
+    @Test fun cloudTypingExposesOnlyTheUniqueSearchFieldAsAFixedRole() {
+        val field = GoalNode("private resource", "private text", id = "7", hint = "Search", kind = "EditText",
+            editable = true, text = "private prior query")
+        assertEquals("7" to "ввести поисковый запрос", cloudSearchTypeRole(listOf(field)))
+        assertEquals("7" to "ввести поисковый запрос", cloudSearchTypeRole(listOf(field, field.copy(id = "8", enabled = false))))
+        assertEquals(null, cloudSearchTypeRole(listOf(field, field.copy(id = "8"))))
+        assertEquals(null, cloudSearchTypeRole(listOf(field, field.copy(id = "8", hint = "Message"))))
+        assertEquals(null, cloudSearchTypeRole(listOf(field.copy(hint = "", label = "Search", text = "Search"))))
+        assertEquals(null, cloudSearchTypeRole(listOf(field.copy(id = "007"))))
+    }
+
+    @Test fun cloudTypingRequiresVerbatimBoundedTextFromTheCurrentRequest() {
+        val request = "Найди ‘Синий чайник’ (2 л) и сравни результаты."
+        assertTrue(cloudSearchTextAllowed(request, "Синий чайник"))
+        assertTrue(cloudSearchTextAllowed(request, "2 л"))
+        assertFalse(cloudSearchTextAllowed(request, "синий чайник"))
+        assertFalse(cloudSearchTextAllowed(request, "иний чай"))
+        assertFalse(cloudSearchTextAllowed(request, " Синий чайник"))
+        assertFalse(cloudSearchTextAllowed(request, " "))
+        assertFalse(cloudSearchTextAllowed("Найди A\nB", "A\nB"))
+        assertFalse(cloudSearchTextAllowed("Найди ${"я".repeat(81)}", "я".repeat(81)))
+    }
 }

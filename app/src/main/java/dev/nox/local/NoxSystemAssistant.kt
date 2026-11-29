@@ -501,7 +501,9 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
             LockedAssistantPolicy.needsUnlock(command) || LockedAssistantPolicy.publicSearch(command) ||
                 AssistantVoiceCommand.isScreenRequest(command)
             else GoalState(command).requiresNoModel || s.canPlanWithChatGpt(command)
-        if (s.loaded == null && !deterministic && !modelLoadAttempted && AssistantVoiceCommand.dedicatedToolUnavailable(command) == null) {
+        // A screen question chooses its installed visual model in ask(), on the request worker.
+        if (s.loaded == null && !deterministic && !AssistantVoiceCommand.isScreenRequest(command) &&
+            !modelLoadAttempted && AssistantVoiceCommand.dedicatedToolUnavailable(command) == null) {
             modelLoadAttempted = true
             if (s.prepareAssistantModel(restricted)) {
                 notice = "Загружаю локальную модель…"

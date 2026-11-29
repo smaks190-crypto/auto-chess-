@@ -5,10 +5,18 @@ import org.junit.Test
 
 class AssistantVoiceCommandTest {
     @Test fun explicitScreenRequestOnly() {
-        for (text in listOf("Нокс, посмотри на экран!", "Что на экране?", "Опиши экран", "Посмотри на экран"))
+        for (text in listOf("Нокс, посмотри на экран!", "Что на экране?", "Опиши экран", "Посмотри на экран", "What is on my screen?"))
             assertTrue(text, AssistantVoiceCommand.isScreenRequest(text))
-        for (text in listOf("Не смотри на экран", "Как посмотреть на экран?", "Посмотри на экран и отправь сообщение", "Что такое экран?"))
+        for (text in listOf("Не смотри на экран", "Как посмотреть на экран?", "Посмотри на экран и отправь сообщение", "Что такое экран?", "What is on my screen and send it"))
             assertFalse(text, AssistantVoiceCommand.isScreenRequest(text))
+    }
+
+    @Test fun answersTheActualQuestionAboutTheVisibleFrame() {
+        val question = "Какое число на моём экране?"
+        assertTrue(AssistantVoiceCommand.screenAnalysisPrompt(question)!!.contains(question))
+        assertTrue(AssistantVoiceCommand.isScreenRequest("Which number is on my screen?"))
+        assertFalse(AssistantVoiceCommand.isScreenRequest("Какое число на экране и затем нажми плюс?"))
+        assertFalse(AssistantVoiceCommand.isScreenRequest("Какой экран купить?"))
     }
 
     @Test fun gameQuestionsUseSpecificVisualPrompts() {

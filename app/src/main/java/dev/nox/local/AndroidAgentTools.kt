@@ -30,6 +30,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.FutureTask
@@ -47,7 +48,8 @@ internal class AndroidAgentTools(
     private val goal: GoalState = GoalState(""),
     private val onResultVerified: () -> Unit = {},
     private val beforeMutation: () -> Unit = {},
-    private val mutationObserved: (AgentDecision.Tool, ToolOutcome, Int?) -> Unit = { _, _, _ -> }
+    private val mutationObserved: (AgentDecision.Tool, ToolOutcome, Int?) -> Unit = { _, _, _ -> },
+    private val cloudRequest: String = ""
 ) {
     private val actionGate = AgentActionGate(cancelled, announce)
     private val main = Handler(Looper.getMainLooper())
@@ -58,8 +60,14 @@ internal class AndroidAgentTools(
     private val apps = mutableMapOf<String, String>()
     private var snapshot: Screen? = null
     private var cloudClickIds = emptySet<String>()
+    private var cloudTypeTarget: Pair<Screen, String>? = null
     private var cloudDecision: AgentDecision.Tool? = null
     private var cloudCorrection = ""
+    private var visualFrame: PlannerFrame? = null
+    private var visualProjection: PlannerProjection? = null
+    private val cloudSearchRequested = Regex(
+        "(?iu)(?<![\\p{L}\\p{N}])(?:найди|найдите|поищи|поищите|ищи|искать|поиск|find|search|look up)(?![\\p{L}\\p{N}])"
+    ).containsMatchIn(cloudRequest)
     private var calcPlan: CalcPlanPermit? = null
     private var expectedLaunch: String? = null
     private val grantPrefs = context.getSharedPreferences("nox_agent_grants", Context.MODE_PRIVATE)
@@ -71,6 +79,13 @@ internal class AndroidAgentTools(
     private data class Node(val id: String, val path: List<Int>, val label: String, val kind: String,
         val resource: String, val hint: String, val bounds: String, val clickable: Boolean, val editable: Boolean,
         val scrollable: Boolean, val enabled: Boolean, val identity: NodeIdentity)
+    private data class PlannerFrame(val screen: Screen, val stillAllowed: () -> Boolean)
+    private data class PlannerProjection(val frame: PlannerFrame, val roles: Map<String, String>)
+    private class VisualPlannerIdentity(private val screen: Screen) {
+        override fun equals(other: Any?): Boolean = other is VisualPlannerIdentity && screen == other.screen
+        override fun hashCode(): Int = screen.hashCode()
+        override fun toString(): String = "VisualPlannerIdentity"
+    }
     private data class Screen(val pkg: String, val window: Int, val nodes: List<Node>) {
         fun describe(): String = buildString {
             append("Активное приложение: ").append(pkg).append('\n')
@@ -205,7 +220,8 @@ internal class AndroidAgentTools(
             pkg != "com.android.settings" && pkg != "com.google.android.permissioncontroller" &&
             !pkg.contains("permissioncontroller") && !pkg.contains("packageinstaller")
     }
-    private fun readScreen(root: AccessibilityNodeInfo = screenRoot() ?: error("Активный экран недоступен")): Screen {
+    private fun readScreen(root: AccessibilityNodeInfo = screenRoot() ?: error("Активный экран недоступен"),
+                           verifyVisualPrivacy: Boolean = false): Screen {
         val budget = activeUiBudget
         budget?.stage = "WALK"
         val started = SystemClock.elapsedRealtime()
@@ -215,14 +231,19 @@ internal class AndroidAgentTools(
         require(permissions.allowed(pkg)) { "Нет разрешения на управление текущим приложением" }
         val nodes = mutableListOf<Node>()
         var visited = 0
-        fun walk(n: AccessibilityNodeInfo, path: List<Int>, sensitive: Boolean) {
+        fun walk(n: AccessibilityNodeInfo, path: List<Int>) {
             checkUiBudget()
-            if (visited >= 450 || nodes.size >= 90 || path.size > 20) return
+            if (visited >= 450 || path.size > 20 || !verifyVisualPrivacy && nodes.size >= 90) {
+                if (verifyVisualPrivacy) throw AgentDenied("Не удалось полностью проверить окно для чтения.")
+                return
+            }
             visited++
             budget?.let { it.nodes++ }
-            val hidden = sensitive || n.isPassword
-            if (hidden) return
-            if (n.isVisibleToUser && n.packageName?.toString() == pkg) {
+            if (n.isPassword) {
+                if (verifyVisualPrivacy) throw AgentDenied("Окно содержит защищённое поле ввода.")
+                return
+            }
+            if (nodes.size < 90 && n.isVisibleToUser && n.packageName?.toString() == pkg) {
                 val label = listOfNotNull(n.text?.toString(), n.contentDescription?.toString())
                     .distinct().joinToString(" / ").replace(Regex("[\\r\\n\\t]+"), " ").take(180)
                 if (label.isNotBlank() || n.isClickable || n.isEditable || n.isScrollable) {
@@ -233,13 +254,19 @@ internal class AndroidAgentTools(
                         key.scrollable, key.enabled, key))
                 }
             }
-            for (i in 0 until n.childCount.coerceAtMost(100)) {
-                if (visited >= 450 || nodes.size >= 90 || path.size >= 20) break
-                val child = screenChild(n, i) ?: continue
-                walk(child, path + i, hidden)
+            val children = n.childCount
+            if (verifyVisualPrivacy && children > 100) throw AgentDenied("Не удалось полностью проверить окно для чтения.")
+            for (i in 0 until children.coerceAtMost(100)) {
+                if (!verifyVisualPrivacy && (visited >= 450 || nodes.size >= 90 || path.size >= 20)) break
+                val child = screenChild(n, i)
+                if (child == null) {
+                    if (verifyVisualPrivacy) throw AgentDenied("Не удалось полностью проверить окно для чтения.")
+                    continue
+                }
+                walk(child, path + i)
             }
         }
-        walk(root, emptyList(), false)
+        walk(root, emptyList())
         checkUiBudget()
         return Screen(pkg, root.windowId, nodes)
         } finally {
@@ -405,11 +432,97 @@ internal class AndroidAgentTools(
         return false
     }
 
+    /** Opaque local content identity, including for a valid window with no clickable nodes. */
+    fun visualPlannerIdentity(): Any? {
+        val screen = snapshot ?: return null
+        val frame = PlannerFrame(screen) { true }
+        if (!runCatching { frameEligible(frame) && nav().matchesFocusedPlannerWindow(screen.pkg, screen.window) }
+                .getOrDefault(false)) return null
+        return VisualPlannerIdentity(screen)
+    }
+
+    /** One window-only capture for local inference; the caller must discard the cache file after use. */
+    fun capturePlannerFrame(file: File, allowed: () -> Boolean): Boolean {
+        visualFrame = null
+        visualProjection = null
+        if (Looper.myLooper() == Looper.getMainLooper()) return false
+        val screen = snapshot ?: return false
+        val target = runCatching { file.canonicalFile }.getOrNull() ?: return false
+        val cache = runCatching { context.cacheDir.canonicalFile }.getOrNull() ?: return false
+        if (!target.isFile || target.length() != 0L || target.extension.lowercase(Locale.ROOT) != "jpg" ||
+            target.parentFile != cache) return false
+        val frame = PlannerFrame(screen, allowed)
+        val completed = runCatching {
+            frameMatchesCurrentWindow(frame) &&
+                nav().readPlannerWindow(target, screen.pkg, screen.window) { frameEligible(frame) } &&
+                target.length() in 1L..2_000_000L &&
+                frameMatchesCurrentWindow(frame)
+        }.getOrDefault(false)
+        if (!completed) {
+            target.delete()
+            return false
+        }
+        visualFrame = frame
+        return true
+    }
+
+    /** Sensitive labels/bounds for the local visual model only, from the same snapshot as the image. */
+    fun visualPlannerNodes(): String {
+        val frame = visualFrame?.takeIf(::frameEligible) ?: return ""
+        return frame.screen.nodes.filter(::isVisualClickCandidate).joinToString("\n") {
+            "${it.id} | ${it.bounds} | ${it.kind} | ${it.label.take(100)}"
+        }
+    }
+
+    /** Commit only fixed, validated roles from a single still-current local frame. */
+    fun projectVisualClickRoles(roles: Map<String, VisualClickRole>): Boolean {
+        val frame = visualFrame ?: return false
+        visualFrame = null
+        visualProjection = null
+        val candidates = frame.screen.nodes.filter(::isVisualClickCandidate).map(Node::id)
+        val safeRoles = safeVisualClickRoles(candidates, roles)
+        if (safeRoles.isEmpty() || !runCatching { frameMatchesCurrentWindow(frame) }.getOrDefault(false))
+            return false
+        visualProjection = PlannerProjection(frame, safeRoles)
+        return true
+    }
+
+    private fun isVisualClickCandidate(node: Node): Boolean =
+        node.enabled && node.clickable && !node.editable && node.identity.visible && !node.identity.password
+
+    private fun frameEligible(frame: PlannerFrame): Boolean =
+        snapshot === frame.screen && !cancelled() && DeviceInteraction.unlocked(context) &&
+            permitted(frame.screen.pkg) && permissions.allowed(frame.screen.pkg) &&
+            (expectedLaunch == null || expectedLaunch == frame.screen.pkg) && frame.stillAllowed()
+
+    private fun frameMatchesCurrentWindow(frame: PlannerFrame): Boolean =
+        frameEligible(frame) && ui(timeoutMillis = 1800) {
+            frameEligible(frame) && nav().matchesFocusedPlannerWindow(frame.screen.pkg, frame.screen.window) &&
+                readScreen(verifyVisualPrivacy = true) == frame.screen
+        }
+
+    private fun cloudTypeRole(screen: Screen): Pair<String, String>? {
+        if (!cloudSearchRequested || !permitted(screen.pkg) || !permissions.allowed(screen.pkg) ||
+            (expectedLaunch != null && expectedLaunch != screen.pkg)) return null
+        return cloudSearchTypeRole(screen.nodes.map { it.goalNode() })
+    }
+
+    private fun projectedCloudTypeAllowed(action: AgentDecision.Tool): Boolean {
+        val (screen, id) = cloudTypeTarget ?: return false
+        return screen === snapshot && action.arg == id && cloudTypeRole(screen)?.first == id &&
+            cloudSearchTextAllowed(cloudRequest, action.text)
+    }
+
     /** A capability projection for GPT. Raw screen contents and arbitrary app inventory stay on device. */
     fun cloudObservation(): String {
         val screen = snapshot
-        val clicks = if (screen == null) emptyMap() else cloudClickRoles(screen.pkg, screen.nodes.map { it.goalNode() })
+        val projected = visualProjection?.takeIf { runCatching { frameEligible(it.frame) }.getOrDefault(false) }
+        if (projected == null) visualProjection = null
+        val clicks = if (screen == null) emptyMap() else
+            projected?.roles.orEmpty() + cloudClickRoles(screen.pkg, screen.nodes.map { it.goalNode() })
         cloudClickIds = clicks.keys
+        val typing = screen?.let(::cloudTypeRole)
+        cloudTypeTarget = if (screen != null && typing != null) screen to typing.first else null
         return buildString {
             if (goal.arithmetic && CLOUD_CALCULATOR_PACKAGE in apps)
                 appendLine("Калькулятор найден: $CLOUD_CALCULATOR_PACKAGE")
@@ -417,10 +530,11 @@ internal class AndroidAgentTools(
             if (cloudCorrection.isNotEmpty()) appendLine(cloudCorrection)
             if (screen == null) {
                 appendLine("Свежего наблюдения нет.")
-            } else if (clicks.isEmpty()) {
+            } else if (clicks.isEmpty() && typing == null) {
                 appendLine("Свежий экран получен. Доступных для GPT нажатий нет.")
             } else {
                 clicks.forEach { (id, role) -> appendLine("click $id · $role") }
+                typing?.let { (id, role) -> appendLine("type $id · $role") }
             }
         }
     }
@@ -693,7 +807,7 @@ internal class AndroidAgentTools(
             "Пока ты не нажмёшь его, приложение не открыто.")
     }
 
-    private fun actOnNode(action: AgentDecision.Tool): ToolOutcome {
+    private fun actOnNode(action: AgentDecision.Tool, cloudSearchTyping: Boolean): ToolOutcome {
         val before = snapshot ?: return ToolOutcome.RejectedBeforeAction("Сначала используй observe")
         if (goal.arithmetic && !goal.allowsLaunch(before.pkg)) return ToolOutcome.RejectedBeforeAction("Нужен экран калькулятора.")
         val target = before.nodes.firstOrNull { it.id == action.arg } ?: return ToolOutcome.RejectedBeforeAction("Неизвестный ID; обнови экран")
@@ -739,9 +853,9 @@ internal class AndroidAgentTools(
             else "Нажать «" + target.label.ifBlank { target.kind + " " + target.resource } + "»"
         val narration = if (action.name == "type") AgentNarration.type(target.hint.ifBlank { target.label }, target.resource, action.text)
             else AgentNarration.click(target.label, target.resource)
-        val safeSearch = goal.safeSearchAction(beforeGoal, action.name, target.id, action.text)
-        val safe = safeSearch || (goal.arithmetic &&
-            AgentPermissionPolicy.safeAction(before.pkg, action.name, target.label, target.resource, target.kind))
+        val safeSearch = !cloudSearchTyping && goal.safeSearchAction(beforeGoal, action.name, target.id, action.text)
+        val safe = !cloudSearchTyping && (safeSearch || (goal.arithmetic &&
+            AgentPermissionPolicy.safeAction(before.pkg, action.name, target.label, target.resource, target.kind)))
         if (calcPlan == null && safe) {
             val sequence = goal.approvedSequence(beforeGoal)
             if (sequence != null && sequence.firstOrNull() == target.resource) {
@@ -775,6 +889,8 @@ internal class AndroidAgentTools(
             ui {
                 require(permissions.allowed(before.pkg)) { "Разрешение отозвано" }
                 val current = readScreen()
+                if (cloudSearchTyping && cloudTypeRole(current)?.first != target.id)
+                    throw NodeChanged("SEARCH_NOT_UNIQUE")
                 val dispatchTarget = if (current == before) target else {
                     if (!safeSearch) throw NodeChanged("SCREEN")
                     if (current.pkg != before.pkg || current.window != before.window)
@@ -886,11 +1002,15 @@ internal class AndroidAgentTools(
                 return ToolOutcome.RejectedBeforeAction(
                     "UNSUPPORTED_NODE: нажатие не выполнено. GPT может выбирать только обозначенные элементы свежего экрана.")
             }
+            if (action.name == "type" && !projectedCloudTypeAllowed(action)) {
+                cloudCorrection = "Предыдущий ввод отклонён. Требуются обозначенное поле поиска и точный фрагмент запроса пользователя."
+                return ToolOutcome.RejectedBeforeAction(cloudCorrection)
+            }
         }
         // Writing the intent on the worker before final local guards makes a crash conservative.
         // A restored pending action is never replayed, even if it actually stopped at a guard.
         beforeMutation()
-        val result = executeAllowed(action)
+        val result = executeAllowed(action, cloudSearchTyping = fromCloud && action.name == "type")
         val prefix = if (action.name == "click" && result is ToolOutcome.Ok && goal.exactArithmetic)
             snapshot?.let { goal.recoveryPrefix(goalObservation(it)) } else null
         mutationObserved(action, result, prefix)
@@ -901,7 +1021,7 @@ internal class AndroidAgentTools(
         return result
     }
 
-    private fun executeAllowed(action: AgentDecision.Tool): ToolOutcome {
+    private fun executeAllowed(action: AgentDecision.Tool, cloudSearchTyping: Boolean = false): ToolOutcome {
         checkActive()
         if (calcPlan != null && action.name != "click") {
             calcPlan?.revoke()
@@ -1000,7 +1120,7 @@ internal class AndroidAgentTools(
                 }
             }
             "observe" -> ToolOutcome.Ok(observe(), snapshot?.pkg)
-            "click", "type" -> actOnNode(action)
+            "click", "type" -> actOnNode(action, cloudSearchTyping)
             "back", "home" -> {
                 val pkg = ui { nav().rootInActiveWindow?.packageName?.toString().orEmpty() }
                 authorize(pkg)

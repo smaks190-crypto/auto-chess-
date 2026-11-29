@@ -8,10 +8,35 @@ import android.content.Intent
 import android.media.AudioManager
 import android.provider.Settings
 import android.os.SystemClock
+import android.os.Looper
 import android.util.Log
 import java.util.concurrent.atomic.AtomicReference
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
+import android.view.Display
+import java.io.File
 import java.util.Locale
+
+/** Fixed safe capability names. Private labels, screenshots and bounds never enter a cloud projection. */
+internal enum class VisualClickRole(val label: String) {
+    OPEN_SEARCH("открыть поиск"), OPEN_RESULT("открыть результат"), BACK("назад"), NAVIGATE("перейти")
+}
+
+internal fun safeVisualClickRoles(
+    candidateIds: List<String>, offered: Map<String, VisualClickRole>
+): Map<String, String> = candidateIds.mapNotNull { id ->
+    if (id.length !in 1..3 || id.first() !in '1'..'9' || id.any { it !in '0'..'9' }) null
+    else offered[id]?.let { id to it.label }
+}.toMap()
+
+internal data class PlannerWindow(
+    val pkg: String, val id: Int, val display: Int,
+    val application: Boolean, val active: Boolean, val focused: Boolean
+)
+
+internal fun matchesPlannerWindow(pkg: String, id: Int, observed: PlannerWindow): Boolean =
+    pkg.isNotBlank() && id >= 0 && observed.pkg == pkg && observed.id == id &&
+        observed.display == Display.DEFAULT_DISPLAY && observed.application && observed.active && observed.focused
 
 /** Optional navigation service; only the agent's permission-gated tools may use it. */
 class NoxNavigationService : AccessibilityService() {
@@ -42,7 +67,7 @@ class NoxNavigationService : AccessibilityService() {
         super.onDestroy()
     }
     /** A single local frame for a user's explicit screen question. */
-    internal fun readCurrentWindow(output: java.io.File, allowed: () -> Boolean): Boolean {
+    internal fun readCurrentWindow(output: File, allowed: () -> Boolean): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 34 || current !== this || !allowed()) return false
         fun visibleApp(): Pair<Int, String>? {
             val applications = windows.filter {
@@ -57,9 +82,31 @@ class NoxNavigationService : AccessibilityService() {
             return window.id to pkg
         }
         val (windowId, app) = visibleApp() ?: return false
+        return captureWindow(output, windowId) { allowed() && visibleApp() == (windowId to app) }
+    }
+
+    /** Agent captures must match the previously authorized focused app, never the whole display. */
+    internal fun readPlannerWindow(output: File, pkg: String, windowId: Int, allowed: () -> Boolean): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 34) return false
+        return captureWindow(output, windowId) { allowed() && matchesFocusedPlannerWindow(pkg, windowId) }
+    }
+
+    internal fun matchesFocusedPlannerWindow(pkg: String, windowId: Int): Boolean {
+        if (current !== this || android.os.Build.VERSION.SDK_INT < 34) return false
+        val root = rootInActiveWindow ?: return false
+        if (root.windowId != windowId || root.packageName?.toString() != pkg) return false
+        val window = windows.singleOrNull { it.id == windowId } ?: return false
+        val windowPkg = window.root?.packageName?.toString() ?: return false
+        return matchesPlannerWindow(pkg, windowId, PlannerWindow(windowPkg, window.id, window.displayId,
+            window.type == AccessibilityWindowInfo.TYPE_APPLICATION, window.isActive, window.isFocused))
+    }
+
+    @androidx.annotation.RequiresApi(34)
+    private fun captureWindow(output: File, windowId: Int, allowed: () -> Boolean): Boolean {
+        if (Looper.myLooper() == Looper.getMainLooper()) return false
         val completed = java.util.concurrent.CompletableFuture<ScreenshotResult?>()
-        fun sameWindow() = current === this && allowed() && visibleApp() == (windowId to app)
-        if (!sameWindow()) return false
+        fun stillAllowed() = current === this && allowed()
+        if (!stillAllowed()) return false
         takeScreenshotOfWindow(windowId, mainExecutor, object : TakeScreenshotCallback {
             override fun onSuccess(screenshot: ScreenshotResult) {
                 if (!completed.complete(screenshot)) screenshot.hardwareBuffer.close()
@@ -77,11 +124,11 @@ class NoxNavigationService : AccessibilityService() {
             return false
         } ?: return false
         screenshot.hardwareBuffer.use { buffer ->
-            if (!sameWindow()) return false
+            if (!stillAllowed()) return false
             val bitmap = android.graphics.Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace) ?: return false
             return try {
                 output.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) } &&
-                    sameWindow()
+                    stillAllowed()
             } finally { bitmap.recycle() }
         }
     }
