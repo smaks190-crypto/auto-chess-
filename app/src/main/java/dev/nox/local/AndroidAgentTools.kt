@@ -44,7 +44,8 @@ internal class AndroidAgentTools(
     private val cancelled: () -> Boolean,
     announce: (String) -> Unit,
     private val canLaunchDirectly: () -> Boolean = { false },
-    private val goal: GoalState = GoalState("")
+    private val goal: GoalState = GoalState(""),
+    private val onResultVerified: () -> Unit = {}
 ) {
     private val actionGate = AgentActionGate(cancelled, announce)
     private val main = Handler(Looper.getMainLooper())
@@ -361,7 +362,7 @@ internal class AndroidAgentTools(
             goal.finish(goalObservation(it)) != null
         }
         if (outcome !is ToolOutcome.Ok) return null
-        return snapshot?.let { goal.finish(goalObservation(it)) }
+        return snapshot?.let { goal.finish(goalObservation(it)) }?.also { onResultVerified() }
     }
 
     private fun observe(): String {

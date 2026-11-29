@@ -253,9 +253,12 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
             .also { controls.addView(it, LinearLayout.LayoutParams(dp(48), dp(48))) }
         send = control(R.drawable.ic_nox_send, "Отправить команду") {
             val text = input?.text?.toString()?.trim().orEmpty()
-            if (requestId != null || pendingCommand != null) {
+            if (pendingCommand != null) {
                 pendingCommand = null
-                if (requestId != null && requestId == service?.assistantRequestId) service?.cancelGeneration()
+                notice = "Запрос отменён"
+                refresh()
+            } else if (requestId != null) {
+                if (requestId == service?.assistantRequestId) service?.cancelGeneration()
                 refresh()
             } else if (session == null && text.isNotEmpty()) submitInPlace(text, speak = text == dictatedDraft)
         }.also { controls.addView(it, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(5) }) }
@@ -473,6 +476,7 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
             text.isBlank() || text.length > 2000) return
         autoStartDeadline = 0L
         showAnswer("")
+        notice = null
         modelLoadAttempted = false
         dictatedDraft = null
         pendingCommand = PendingRequest(text, SystemClock.elapsedRealtime() + 120_000L, speak)

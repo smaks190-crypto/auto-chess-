@@ -404,7 +404,6 @@ class NoxService : Service() {
     internal data class ActionEntry(val title: String, val detail: String, val state: String)
     private val completedActions = ArrayDeque<ActionEntry>()
     private var currentAction: String? = null
-    private var currentActionVerified = false
     internal val actionEntries: List<ActionEntry>
         get() = completedActions.toList() + listOfNotNull(currentAction?.let { ActionEntry(it, status, "running") })
 
@@ -413,7 +412,6 @@ class NoxService : Service() {
         completedActions.addLast(ActionEntry(title, detail, state))
         while (completedActions.size > 30) completedActions.removeFirst()
         currentAction = null
-        currentActionVerified = false
     }
 
     private val agentEvents = ArrayDeque<String>()
@@ -1440,9 +1438,10 @@ class NoxService : Service() {
         if (!appendHistory(Turn(true, text))) return
         pendingHistoryResponse = true
         partial = ""; elapsedMs = null; decodeStats = null
+        var actionVerified = false
         fun finishRequest(answer: String, say: Boolean, kind: String = "other") {
             if (inPlace) assistantReply = answer
-            finishAction(answer.take(400), if (currentActionVerified) "verified" else "failed")
+            finishAction(answer.take(400), if (actionVerified) "verified" else "failed")
             complete(answer, say, kind)
         }
         if (image == null) ExtraTools.parse(text)?.let { extra ->
@@ -1484,12 +1483,15 @@ class NoxService : Service() {
         val screenFrame = if (screenRequest && unlocked() && LivePerception.active)
             LivePerception.buffer.snapshot(SystemClock.elapsedRealtime()).frame else null
         if (screenRequest) {
-            if (loaded?.vision != true) {
-                finishRequest("Для анализа экрана запусти модель с поддержкой изображений.", speak)
-                return
+            val refusal = when {
+                loaded?.vision != true -> "Для анализа экрана запусти модель с поддержкой изображений."
+                screenFrame == null || !LivePerception.active || LivePerception.epoch != captureEpoch ->
+                    "Свежий кадр недоступен. В чате нажми «Экран», разреши захват Android и повтори запрос."
+                else -> null
             }
-            if (screenFrame == null || !LivePerception.active || LivePerception.epoch != captureEpoch) {
-                finishRequest("Свежий кадр недоступен. В чате нажми «Экран», разреши захват Android и повтори запрос.", speak)
+            if (refusal != null) {
+                currentAction = text.take(120)
+                finishRequest(refusal, speak)
                 return
             }
         }
@@ -1583,7 +1585,8 @@ class NoxService : Service() {
                     canLaunchDirectly = {
                         MainActivity.isVisible ||
                             ((background || agentRunning) && bubble != null && Settings.canDrawOverlays(this))
-                    })
+                    },
+                    onResultVerified = { actionVerified = true })
                 val executeGoal: ((String) -> AgentDecision) -> String = { decide ->
                 AgentCore(
                     decide = decide,
@@ -1597,11 +1600,6 @@ class NoxService : Service() {
                         android.util.Log.i("NoxAgent", event)
                         main.post {
                             if (!destroyed) {
-                                if (event.endsWith("finish_verified=true") || event.endsWith("launch_verified=true")) {
-                                    currentActionVerified = true
-                                } else if (event.endsWith("finish_verified=false") || event.endsWith("finish=unsupported_goal")) {
-                                    currentActionVerified = false
-                                }
                                 agentEvents.addLast(event)
                                 while (agentEvents.size > 60) agentEvents.removeFirst()
                                 listener?.invoke()
