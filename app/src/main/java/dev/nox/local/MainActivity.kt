@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
     private var matrixVisible = false
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
+            if (historyDrawer != null) { closeHistoryDrawer(); return }
             if (advanced) {
                 if (::matrix.isInitialized && matrix.dismiss()) return
                 closeAdvanced()
@@ -152,6 +153,83 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private var historyDrawer: FrameLayout? = null
+
+    private fun closeHistoryDrawer() {
+        val drawer = historyDrawer ?: return
+        (drawer.parent as? FrameLayout)?.removeView(drawer)
+        historyDrawer = null
+        obsidian.view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        obsidian.view.requestFocus()
+    }
+
+    private fun showHistoryDrawer(s: NoxService) {
+        if (historyDrawer != null) return
+        val host = findViewById<FrameLayout>(android.R.id.content)
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(0x88000000.toInt())
+            setOnClickListener { closeHistoryDrawer() }
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(12))
+            setBackgroundColor(Color.rgb(24, 25, 30))
+            isClickable = true
+            accessibilityPaneTitle = "История чатов"
+        }
+        fun row(label: String, selected: Boolean = false, action: () -> Unit) = Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 15f
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            minHeight = dp(48)
+            setPadding(dp(14), dp(4), dp(12), dp(4))
+            setTextColor(if (selected) Color.rgb(217, 205, 255) else Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(if (selected) Color.rgb(51, 47, 65) else Color.TRANSPARENT)
+            }
+            isSelected = selected
+            setOnClickListener { action() }
+        }
+        val heading = TextView(this).apply {
+            text = "Чаты"
+            textSize = 26f
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), 0, 0, dp(12))
+        }
+        panel.addView(heading)
+        panel.addView(row("＋  Новый чат") { closeHistoryDrawer(); s.newChat() })
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val chats = s.chatThreads()
+        for (chat in chats) {
+            list.addView(row(chat.title, chat.id == s.chatId) { closeHistoryDrawer(); s.openChat(chat.id) })
+        }
+        panel.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val target = s.chatId
+        val footer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        panel.addView(footer)
+        footer.addView(row("Удалить текущий чат") {
+            footer.removeAllViews()
+            footer.addView(row("Отмена") { closeHistoryDrawer() })
+            footer.addView(row("Подтвердить удаление чата") {
+                closeHistoryDrawer()
+                if (s.chatId == target) s.deleteChat()
+            })
+        })
+        panel.addView(row("Закрыть") { closeHistoryDrawer() })
+        overlay.addView(panel, FrameLayout.LayoutParams(minOf(dp(360), host.width * 86 / 100), -1, Gravity.START))
+        historyDrawer = overlay
+        obsidian.view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        host.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        overlay.setOnApplyWindowInsetsListener { _, insets ->
+            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+            overlay.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        overlay.requestApplyInsets()
     }
 
     private fun updateBackCallback() {
@@ -745,20 +823,7 @@ class MainActivity : ComponentActivity() {
             }
             "chat_history" -> {
                 closeWebDictation()
-                val chats = s.chatThreads()
-                if (chats.isEmpty()) { ack(c.op, false, "История недоступна"); return }
-                val labels = chats.map { (if (it.id == s.chatId) "• " else "") + it.title }.toTypedArray()
-                AlertDialog.Builder(this).setTitle("История диалогов")
-                    .setItems(labels) { _, index -> s.openChat(chats[index].id) }
-                    .setPositiveButton("Новый чат") { _, _ -> s.newChat() }
-                    .setNeutralButton("Удалить текущий") { _, _ ->
-                        val target = s.chatId
-                        AlertDialog.Builder(this).setTitle("Удалить текущий диалог?")
-                            .setMessage("Сообщения этого диалога будут удалены. Остальные чаты сохранятся.")
-                            .setNegativeButton("Отмена", null)
-                            .setPositiveButton("Удалить") { _, _ -> if (s.chatId == target) s.deleteChat() }.show()
-                    }
-                    .setNegativeButton("Закрыть", null).show()
+                showHistoryDrawer(s)
             }
             "clear" -> AlertDialog.Builder(this).setTitle("Очистить текущий чат")
                 .setMessage("Очистить историю текущего диалога?")
@@ -1263,6 +1328,7 @@ class MainActivity : ComponentActivity() {
         service?.syncOverlay()
     }
     override fun onStop() {
+        closeHistoryDrawer()
         isOnScreen = false
         perceptionUi.removeCallbacks(perceptionRefresh)
         service?.syncOverlay()
