@@ -10,7 +10,15 @@ internal sealed interface AgentDecision {
         val expect: ExpectedNode? = null) : AgentDecision
     data class Finish(val answer: String) : AgentDecision
 }
-internal open class AgentDenied(message: String = "Действие отменено пользователем. Задача остановлена.") : RuntimeException(message)
+internal open class AgentDenied(
+    message: String = "Действие отменено пользователем. Задача остановлена.",
+    val observationCode: String = "CANCELLED"
+) : RuntimeException(message)
+internal class AgentAccessibilityDisabledDuringObservation : AgentDenied(
+    "Действие могло выполниться. Чтобы подтвердить результат, открой «Специальные возможности → " +
+        "Установленные приложения» и включи службу навигации Нокса.",
+    observationCode = "ACCESSIBILITY_DISABLED"
+)
 internal class AgentUiTimeout : AgentDenied("Интерфейс не ответил вовремя. Результат действия неизвестен; задача остановлена без повтора.")
 internal class AgentFormatException(message: String) : IllegalArgumentException(message)
 internal class AgentToolUnavailable(message: String = "Управление экраном Нокс отключено в специальных возможностях. Открывать приложения можно и без него, но для чтения экрана и нажатий разрешение необходимо.") : IllegalStateException(message)

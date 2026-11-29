@@ -499,7 +499,7 @@ internal class AndroidAgentTools(
             } catch (e: AgentToolUnavailable) {
                 reason = NoxNavigationService.connectionCode(context).let { if (it == "BOUND") "SERVICE_UNAVAILABLE" else it }
                 if (reason == "ACCESSIBILITY_DISABLED")
-                    throw AgentDenied("Управление экраном отключено. Действие не повторяю.")
+                    throw AgentAccessibilityDisabledDuringObservation()
                 if (reason == "SERVICE_RECONNECTING" || reason == "SERVICE_UNAVAILABLE") {
                     recovery.reconnecting()
                     Log.i("NoxLC", "settle_reconnect remainingMs=" + remaining())
@@ -565,7 +565,7 @@ internal class AndroidAgentTools(
             snapshot = screen
             return ToolOutcome.Ok(prefix + "\n" + describeGoal(screen), screen.pkg)
         } catch (e: AgentDenied) {
-            reason = "CANCELLED"
+            reason = e.observationCode
             snapshot = null
             throw e
         } finally {

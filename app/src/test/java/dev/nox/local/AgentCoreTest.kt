@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgentCoreTest {
+    @Test fun disabledAccessibilityAfterDispatchReportsUnverifiedResultAndDoesNotRepeatLaunch() {
+        val calls = mutableListOf<String>()
+        val unavailable = AgentAccessibilityDisabledDuringObservation()
+        val agent = AgentCore(
+            decide = { AgentDecision.Tool("launch", "com.example.calculator") },
+            execute = { action -> calls += action.name; throw unavailable },
+            cancelled = { false }
+        )
+
+        assertEquals(unavailable.message, agent.run("Открой калькулятор", ""))
+        assertEquals(listOf("launch"), calls)
+        assertEquals("ACCESSIBILITY_DISABLED", unavailable.observationCode)
+        assertEquals("CANCELLED", AgentDenied().observationCode)
+    }
+
     @Test fun unsupportedGoalReportsObservedStepsNotModelClaim() {
         val request = "Открой браузер и найди настройки, затем покажи историю"
         var step = 0
