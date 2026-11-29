@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ObsidianCommandTest {
+    @Test fun chatModeAndChatGptLinksOnlyAcceptTheirExactPayloads() {
+        assertEquals("chat", ObsidianCommand.parse("""{"op":"chat_mode","mode":"chat"}""")?.text)
+        assertEquals("work", ObsidianCommand.parse("""{"op":"chat_mode","mode":"work"}""")?.text)
+        assertNull(ObsidianCommand.parse("""{"op":"chat_mode","mode":"auto"}"""))
+        assertNull(ObsidianCommand.parse("""{"op":"chat_mode","mode":true}"""))
+        for (op in listOf("chatgpt_open_chat", "chatgpt_usage")) {
+            assertEquals(op, ObsidianCommand.parse("""{"op":"$op"}""")?.op)
+            assertNull(ObsidianCommand.parse("""{"op":"$op","url":"https://example.org"}"""))
+        }
+    }
+
     @Test fun acceptsOnlyExactTypedCommands() {
         assertEquals(ObsidianCommand("ready"), ObsidianCommand.parse("""{"op":"ready"}"""))
         for (op in listOf("new_chat", "chat_history", "chat_older")) {

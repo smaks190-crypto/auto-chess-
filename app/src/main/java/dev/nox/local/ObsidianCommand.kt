@@ -18,7 +18,12 @@ internal data class ObsidianCommand(val op: String, val text: String = "", val m
                 if (raw.length > MESSAGE_LIMIT && op != "copy") return null
                 val keys = obj.keys().asSequence().toSet()
                 when {
-                    op in plain && keys == setOf("op") -> ObsidianCommand(op)
+                    (op in plain || op == "chatgpt_open_chat" || op == "chatgpt_usage") &&
+                        keys == setOf("op") -> ObsidianCommand(op)
+                    op == "chat_mode" && keys == setOf("op", "mode") -> {
+                        val mode = obj.opt("mode") as? String ?: return null
+                        if (ChatMode.entries.none { it.wire == mode }) null else ObsidianCommand(op, text = mode)
+                    }
                     op == "send" && (keys == setOf("op", "text", "agent") || keys == setOf("op", "text", "agent", "voice")) -> {
                         val text = (obj.opt("text") as? String)?.trim() ?: return null
                         val agent = obj.opt("agent") as? Boolean ?: return null

@@ -12,7 +12,8 @@ import java.nio.charset.StandardCharsets
 
 internal class ChatGptPlanningUnavailable(
     message: String,
-    val retryable: Boolean = false
+    val retryable: Boolean = false,
+    val usageStatus: String = ""
 ) : IOException(message)
 
 internal data class ChatGptModel(val slug: String, val name: String, val efforts: List<String> = emptyList())
@@ -21,16 +22,12 @@ internal data class ChatGptModel(val slug: String, val name: String, val efforts
 internal class ChatGptPlanner(context: Context) {
     private val auth = ChatGptAuth.get(context.applicationContext)
 
-    fun available(): Boolean = auth.profile()?.selectedModel?.isNotBlank() == true
-
     fun models(): List<ChatGptModel> = call("models", null, { false }) { reader ->
         readCatalog(reader)
     }
 
-    fun probe(): String {
-        val model = auth.profile()?.selectedModel?.takeIf(String::isNotBlank)
-            ?: throw ChatGptPlanningUnavailable("Выбери модель ChatGPT.")
-        val body = responseRequest(model, "Ответь одним словом: Готово.", "auto")
+    fun probe(model: String, effort: String): String {
+        val body = responseRequest(model, "Ответь одним словом: Готово.", effort)
         return call("responses", body, { false }) { readResponse(it) { false } }.take(80)
     }
 
@@ -52,11 +49,10 @@ internal class ChatGptPlanner(context: Context) {
         request: String,
         observation: () -> String,
         cancelled: () -> Boolean,
-        effort: String = "auto",
+        model: String,
+        effort: String,
         block: ((String) -> AgentDecision) -> R
     ): R {
-        val model = auth.profile()?.selectedModel?.takeIf(String::isNotBlank)
-            ?: throw ChatGptPlanningUnavailable("Подключи ChatGPT в настройках и выбери модель в чате.")
         return block {
             // AgentCore's local prompt contains private history and raw accessibility text.
             // Build a separate request from the user's current goal and the typed projection.
@@ -83,6 +79,7 @@ internal class ChatGptPlanner(context: Context) {
         cancelled: () -> Boolean,
         read: (BufferedReader) -> T
     ): T {
+        val account = auth.profile()?.replyKind
         repeat(2) { attempt ->
             checkActive(cancelled)
             val token = try {
@@ -114,8 +111,13 @@ internal class ChatGptPlanner(context: Context) {
                     throw providerFailure(status, errorCode)
                 }
                 checkActive(cancelled)
-                return connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use(read)
+                val result = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use(read)
+                if (body != null && usageNotice?.account == account) usageNotice = null
+                return result
             } catch (e: ChatGptPlanningUnavailable) {
+                if (account != null && e.usageStatus.isNotEmpty()) {
+                    usageNotice = UsageNotice(account, e.usageStatus)
+                }
                 throw e
             } catch (_: SocketTimeoutException) {
                 throw ChatGptPlanningUnavailable("ChatGPT не ответил вовремя.", retryable = true)
@@ -129,6 +131,14 @@ internal class ChatGptPlanner(context: Context) {
     }
 
     companion object {
+        private data class UsageNotice(val account: String, val status: String)
+        @Volatile private var usageNotice: UsageNotice? = null
+
+        internal fun usageStatus(account: String?): String =
+            usageNotice?.takeIf { it.account == account }?.status.orEmpty()
+
+        internal fun clearUsageStatus() { usageNotice = null }
+
         private val ALLOWED_TOOLS = setOf("apps", "launch", "observe", "click")
         private val MODEL_SLUG = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,95}")
         // Supported by the public Responses reasoning.effort schema. A model must
@@ -213,15 +223,20 @@ internal class ChatGptPlanner(context: Context) {
 
         internal fun providerFailure(status: Int, code: String?): ChatGptPlanningUnavailable = when {
             code == "subscription_sharing_usage_limit_exceeded" ->
-                ChatGptPlanningUnavailable("Лимит ChatGPT Plan исчерпан. Выбери локальную модель или попробуй после обновления лимита.")
+                ChatGptPlanningUnavailable("Лимит ChatGPT Plan исчерпан. Выбери локальную модель или попробуй после обновления лимита.",
+                    usageStatus = "ChatGPT сообщил, что лимит тарифа исчерпан.")
             code == "subscription_sharing_usage_unavailable" ->
-                ChatGptPlanningUnavailable("Для этого аккаунта сейчас недоступно подключение через ChatGPT Plan.")
+                ChatGptPlanningUnavailable("Для этого аккаунта сейчас недоступно подключение через ChatGPT Plan.",
+                    usageStatus = "ChatGPT сообщил, что подключение через тариф недоступно.")
             code == "insufficient_quota" || code == "billing_hard_limit_reached" ->
-                ChatGptPlanningUnavailable("Квота OpenAI API исчерпана. ChatGPT и OpenAI API оплачиваются отдельно.")
+                ChatGptPlanningUnavailable("Квота OpenAI API исчерпана. ChatGPT и OpenAI API оплачиваются отдельно.",
+                    usageStatus = "Провайдер сообщил о лимите OpenAI API. Лимит тарифа ChatGPT неизвестен.")
+            code == "rate_limit_exceeded" ->
+                ChatGptPlanningUnavailable("Достигнут лимит запросов выбранной модели. Повтори позже.",
+                    usageStatus = "ChatGPT сообщил о временном лимите запросов.")
             status == 401 -> ChatGptPlanningUnavailable("Сессия ChatGPT истекла. Войди ещё раз.")
             status == 403 -> ChatGptPlanningUnavailable("Аккаунт не разрешает использование выбранной модели через это подключение.")
-            status == 429 || code == "rate_limit_exceeded" ->
-                ChatGptPlanningUnavailable("Достигнут лимит запросов выбранной модели. Повтори позже.")
+            status == 429 -> ChatGptPlanningUnavailable("ChatGPT временно отклонил запрос. Повтори позже.")
             status in 500..599 || code == "server_error" ->
                 ChatGptPlanningUnavailable("ChatGPT временно недоступен.", retryable = true)
             else -> ChatGptPlanningUnavailable("ChatGPT отклонил запрос. Проверь выбранную модель и глубину рассуждения.")

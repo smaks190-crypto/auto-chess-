@@ -2,11 +2,34 @@ package dev.nox.local
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatGptPlannerTest {
+    @Test fun legacyGptSelectionStaysInWorkAndExplicitModeWins() {
+        assertEquals(ChatMode.WORK, ChatMode.fromPreference(null, legacyCloudSelected = true))
+        assertEquals(ChatMode.CHAT, ChatMode.fromPreference(null, legacyCloudSelected = false))
+        assertEquals(ChatMode.CHAT, ChatMode.fromPreference("chat", legacyCloudSelected = true))
+        assertEquals(ChatMode.WORK, ChatMode.fromPreference("work", legacyCloudSelected = false))
+    }
+
+    @Test fun basicChoiceUsesTheAdvertisedNoneAndPrefersAnEligibleSelection() {
+        val models = listOf(ChatGptModel("work", "Work", listOf("low", "high")),
+            ChatGptModel("basic-first", "Basic", listOf("none")),
+            ChatGptModel("chosen", "Chosen", listOf("none", "low")))
+        assertEquals("chosen", ChatMode.basicModel(models, "chosen")?.slug)
+        assertEquals("basic-first", ChatMode.basicModel(models, "work")?.slug)
+        assertNull(ChatMode.basicModel(models.take(1), "work"))
+        assertEquals("none", ChatMode.CHAT.cloudEffort(models[2], "low"))
+        assertNull(ChatMode.CHAT.cloudEffort(models[0], "auto"))
+        assertEquals("high", ChatMode.WORK.cloudEffort(models[0], "high"))
+        assertNull(ChatMode.WORK.cloudEffort(models[0], "medium"))
+        assertNull(ChatMode.WORK.cloudEffort(models[2], "none"))
+        assertEquals("auto", ChatMode.WORK.cloudEffort(models[2], "auto"))
+    }
+
     @Test fun catalogUsesVisibleUniqueSlugsInProviderOrder() {
         val models = ChatGptPlanner.parseCatalog(
             """{"models":[
@@ -130,6 +153,10 @@ class ChatGptPlannerTest {
         assertFalse(rate.retryable)
         assertTrue(quota.message.orEmpty().contains("оплачиваются отдельно"))
         assertTrue(ChatGptPlanner.providerFailure(503, null).retryable)
+        assertTrue(quota.usageStatus.isNotEmpty())
+        assertTrue(rate.usageStatus.isNotEmpty())
+        assertEquals("", ChatGptPlanner.providerFailure(429, null).usageStatus)
+        assertEquals("", ChatGptPlanner.providerFailure(403, "unsupported_model").usageStatus)
 
         val error = """data: {"type":"response.failed","response":{"error":{"code":"insufficient_quota"}}}"""
         val failure = assertThrows(ChatGptPlanningUnavailable::class.java) {

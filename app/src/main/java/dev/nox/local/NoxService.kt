@@ -1595,24 +1595,35 @@ class NoxService : Service() {
             command.isBlank() || command.length > 2000) return null
         assistantReply = ""
         val id = ++assistantRequestId
-        val prefs = getSharedPreferences("nox_ui", MODE_PRIVATE)
-        val effort = runCatching { ChatEffort.valueOf(prefs.getString("chat_effort", "AUTO") ?: "AUTO") }
-            .getOrDefault(ChatEffort.AUTO)
+        val effort = runCatching { ChatEffort.valueOf(uiPrefs.getString(chatMode().localEffortKey, null)
+            ?: uiPrefs.getString("chat_effort", "AUTO") ?: "AUTO") }.getOrDefault(ChatEffort.AUTO)
         ask(command, speak = speak, thinkingBudget = effort.budget(command, false), inPlace = true, prepareAgent = prepareAgent)
         return id
     }
 
     private val uiPrefs by lazy { getSharedPreferences("nox_ui", MODE_PRIVATE) }
     private fun chatGptAgentEnabled() = uiPrefs.getBoolean("chatgpt_agent", false)
-    internal fun cloudChatSelected() = uiPrefs.getBoolean("active_chatgpt", false)
+    private fun chatMode() = ChatMode.fromPreference(uiPrefs.getString(ChatMode.PREF, null),
+        uiPrefs.getBoolean(ChatMode.WORK.cloudActiveKey, false))
+    internal fun cloudChatSelected() = uiPrefs.getBoolean(chatMode().cloudActiveKey, false)
 
     private data class CloudModel(val slug: String, val effort: String, val replyKind: String)
 
-    private fun selectedCloudModel(): CloudModel? = ChatGptAuth.get(this).profile()
-        ?.takeIf { it.selectedModel.isNotBlank() }?.let { account ->
-            val slug = account.selectedModel
-            CloudModel(slug, uiPrefs.getString("chatgpt_effort_$slug", "auto") ?: "auto", account.replyKind)
+    private fun selectedCloudModel(): CloudModel? {
+        val account = ChatGptAuth.get(this).profile() ?: return null
+        return when (chatMode()) {
+            ChatMode.CHAT -> {
+                if (uiPrefs.getString(ChatMode.BASIC_ACCOUNT, null) != account.replyKind) return null
+                val slug = uiPrefs.getString(ChatMode.BASIC_MODEL, null)?.takeIf(String::isNotBlank) ?: return null
+                CloudModel(slug, "none", account.replyKind)
+            }
+            ChatMode.WORK -> {
+                val slug = account.selectedModel.takeIf(String::isNotBlank) ?: return null
+                val effort = uiPrefs.getString("chatgpt_effort_$slug", "auto")?.takeIf { it in ChatMode.workEfforts }
+                CloudModel(slug, effort ?: "auto", account.replyKind)
+            }
         }
+    }
 
     private fun generateCloudChat(request: String, cloud: CloudModel, context: List<ContextTurn>, stop: () -> Boolean): String {
         var lastUpdate = 0L
@@ -1627,7 +1638,7 @@ class NoxService : Service() {
     }
 
     internal fun canPlanWithChatGpt(command: String): Boolean =
-        cloudChatSelected() && chatGptAgentEnabled() &&
+        cloudChatSelected() && chatGptAgentEnabled() && selectedCloudModel() != null &&
             (GoalState(command).exactArithmetic || RequestRouter.route(command, false) { "" } == RequestMode.AGENT)
 
     private fun waitForPlannerNetwork(stop: () -> Boolean) {
@@ -1953,7 +1964,7 @@ class NoxService : Service() {
                 else if (cloud != null) {
                     val planner = ChatGptPlanner(applicationContext)
                     try {
-                        planner.withPlanner(text, tools::cloudObservation, stop, effort = cloud.effort) { decide ->
+                        planner.withPlanner(text, tools::cloudObservation, stop, cloud.slug, cloud.effort) { decide ->
                             executeGoal { prompt ->
                                 if (pendingMutation)
                                     throw AgentDenied("Результат предыдущего действия не подтверждён. Проверь экран.")
