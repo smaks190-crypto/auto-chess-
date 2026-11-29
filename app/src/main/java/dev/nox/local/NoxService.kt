@@ -422,8 +422,8 @@ class NoxService : Service() {
     internal var partial = ""
         private set
     internal var attachedImage: File? = null
-    internal var attachedDocument: ChatDocument? = null
         private set
+    internal var attachedDocument: ChatDocument? = null
         private set
     internal data class ActionEntry(
         val id: Long, val title: String, val detail: String, val state: String, val canResume: Boolean
