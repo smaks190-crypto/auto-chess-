@@ -70,7 +70,7 @@ internal object NoxPhoneMcpProtocol {
         val initialized = call(1, "initialize", JSONObject()
             .put("protocolVersion", "2025-03-26")
             .put("capabilities", JSONObject())
-            .put("clientInfo", JSONObject().put("name", "N.O.X. Android").put("version", BuildConfig.VERSION_NAME)), token)
+            .put("clientInfo", JSONObject().put("name", "N.O.X. Android").put("version", "1")), token)
         if (initialized.getJSONObject("serverInfo").optString("name") != SERVER) {
             throw IOException("Unexpected MCP peer")
         }
