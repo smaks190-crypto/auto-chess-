@@ -1023,7 +1023,7 @@ class MainActivity : ComponentActivity() {
                         ack(c.op, false, "Не удалось создать ветку. Проверь текущий чат и модель.")
                 }
                 if (regenerate) {
-                    if (selected.user || selected.kind != "chat" || selected.state != "complete") {
+                    if (selected.user || !ConversationContext.isTextReply(selected.kind) || selected.state != "complete") {
                         ack(c.op, false, "Повтор доступен только для текстовых ответов модели")
                         return
                     }
@@ -1167,7 +1167,8 @@ class MainActivity : ComponentActivity() {
             .put("chatTitle", s?.chatTitle.orEmpty())
             .put("chatCount", s?.chatMessageCount ?: 0)
             .put("turns", org.json.JSONArray(s?.turns.orEmpty().map {
-                org.json.JSONObject().put("id", it.id.toString()).put("user", it.user).put("text", it.text).put("state", it.state).put("kind", it.kind)
+                org.json.JSONObject().put("id", it.id.toString()).put("user", it.user).put("text", it.text).put("state", it.state)
+                    .put("kind", if (ConversationContext.isTextReply(it.kind)) "chat" else it.kind)
             }))
             .put("events", org.json.JSONArray(s?.agentJournal.orEmpty()))
             .put("tasks", org.json.JSONArray(s?.actionEntries.orEmpty().map {

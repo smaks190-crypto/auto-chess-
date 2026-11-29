@@ -18,6 +18,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -28,7 +30,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Native-only credential owner for the single selected ChatGPT registration. */
 internal class ChatGptAuth private constructor(context: Context) {
-    data class Profile(val email: String, val name: String, val selectedModel: String)
+    data class Profile(val email: String, val name: String, val selectedModel: String, val replyKind: String)
 
     private val app = context.applicationContext
     private val vault = ChatGptVault(app)
@@ -45,7 +47,9 @@ internal class ChatGptAuth private constructor(context: Context) {
         if (!DeviceInteraction.unlocked(app)) return null
         loadVault()
         account?.takeIf { !disconnecting && it.tokens != null }?.let {
-            Profile(it.email, it.name, it.model)
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("${it.clientId}\u0000${it.subject}".toByteArray(Charsets.UTF_8))
+            Profile(it.email, it.name, it.model, "cloud_chat:" + Base64.getUrlEncoder().withoutPadding().encodeToString(digest))
         }
     }
 

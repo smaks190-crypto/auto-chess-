@@ -72,6 +72,43 @@ class ChatGptPlannerTest {
         }
     }
 
+    @Test fun ordinaryContextPreservesRolesAndPlainTextAndSkipsIncompleteMessages() {
+        val previous = listOf(
+            ContextTurn(true, "Меня зовут Анна."),
+            ContextTurn(false, "Понял, Анна."),
+            ContextTurn(false, "Черновой ответ", complete = false),
+            ContextTurn(true, " ")
+        )
+        val input = ChatGptPlanner.responseRequest("gpt-test", "Как меня зовут?", "auto", previous)
+            .getJSONArray("input")
+        assertEquals(3, input.length())
+        assertEquals(listOf("user", "assistant", "user"),
+            (0 until input.length()).map { input.getJSONObject(it).getString("role") })
+        assertEquals(listOf("Меня зовут Анна.", "Понял, Анна.", "Как меня зовут?"),
+            (0 until input.length()).map { input.getJSONObject(it).getString("content") })
+        assertTrue((0 until input.length()).all {
+            val item = input.getJSONObject(it)
+            item.getString("type") == "message" && !item.has("id")
+        })
+    }
+
+    @Test fun ordinaryContextHasSeparateRecentMessageAndCharacterCaps() {
+        val many = List(16) { ContextTurn(it % 2 == 0, "Текст $it") }
+        val byCount = ChatGptPlanner.responseRequest("gpt-test", "Запрос", "auto", many)
+            .getJSONArray("input")
+        assertEquals(13, byCount.length())
+        assertEquals("Текст 4", byCount.getJSONObject(0).getString("content"))
+
+        val newest = "я".repeat(7900)
+        val long = listOf(ContextTurn(true, "Старый контекст"), ContextTurn(false, "я".repeat(101)),
+            ContextTurn(false, newest))
+        val current = "ю".repeat(2000)
+        val bySize = ChatGptPlanner.responseRequest("gpt-test", current, "auto", long).getJSONArray("input")
+        assertEquals(2, bySize.length())
+        assertEquals(newest, bySize.getJSONObject(0).getString("content"))
+        assertEquals(current, bySize.getJSONObject(1).getString("content"))
+    }
+
     @Test fun ordinaryChatStreamsCumulativeTextAndChecksCompletion() {
         val first = """data: {"type":"response.output_text.delta","delta":"Первая"}"""
         val second = """data: {"type":"response.output_text.delta","delta":" строка."}"""

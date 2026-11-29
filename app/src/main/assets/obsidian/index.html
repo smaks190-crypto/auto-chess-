@@ -115,6 +115,12 @@
 #modelAccess svg{flex:none;width:12px;height:12px}
 .brandmeta{font-size:11px}.top .mark{background:transparent;border:0;box-shadow:none}.topright{flex-shrink:0}
 .composerArea{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:8px 12px}
+@media(max-width:380px){#modelAccess{max-width:78px}}
+@media(max-width:340px){
+ .composerArea{padding-inline:8px}
+ #modelAccess{width:48px;min-width:48px;padding-inline:4px}
+ #modelAccess svg{display:none}
+}
 .composerArea>#attachmentChip,.composerArea>#chatStopCapture{flex-basis:auto}
 .composer{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;flex:1 1 65%;gap:0;min-height:50px;padding:0 2px 0 11px;background:#272832;box-shadow:none;border-radius:25px}
 .composer textarea{min-width:0;min-height:42px;padding:10px 0;margin:0}
@@ -258,6 +264,7 @@
 <label class="fieldLabel" for="activeModelChoice">Модель</label>
 <select class="modelSelect" id="activeModelChoice"></select>
 <fieldset id="effortChoices"><legend>Глубина мышления</legend></fieldset>
+<p class="smallNote" id="chatGptUsage" hidden>Запросы передаются в ChatGPT и учитываются в лимитах тарифа.</p>
 <p class="smallNote" id="chatGptModelStatus" role="status" hidden></p>
 <button class="btn full" id="chatGptSetup">Подключить ChatGPT</button>
 <button class="btn full" id="chatGptRetry" hidden>Обновить список моделей</button>
@@ -301,6 +308,7 @@ function updatePickerButtons(){
 function renderEfforts(){
  const field=$('effortChoices');
  field.hidden=!draftModel;
+ $('chatGptUsage').hidden=draftModel?.provider!=='gpt';
  const choices=draftModel?choicesFor(draftModel):[];
  const key=JSON.stringify(choices);
  if(effortKey!==key){

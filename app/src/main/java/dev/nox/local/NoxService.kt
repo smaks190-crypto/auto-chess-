@@ -632,8 +632,8 @@ class NoxService : Service() {
         generationStop = GenerationStop.NONE
         generating = true
         val prefix = "Ответь только текстом. Инструменты отключены. Не утверждай, что выполнены действия, поиск или чтение данных.\n"
-        val prompt = prefix + ConversationContext.build(request,
-            history.dropLast(1).map { ContextTurn(it.user, it.text, it.state == "complete") }, 3500)
+        val context = history.dropLast(1).map { ContextTurn(it.user, it.text, it.state == "complete", it.kind) }
+        val prompt = prefix + ConversationContext.build(request, context, 3500)
         val budget = effort.budget(request, false)
         if (!beginTaskForeground()) {
             generating = false
@@ -647,7 +647,7 @@ class NoxService : Service() {
             val stop = { destroyed || generationCancelled || !unlocked() || SystemClock.elapsedRealtime() >= deadline }
             var lastUpdate = 0L
             val answer = if (cloud != null) {
-                generateCloudChat(request, cloud, stop)
+                generateCloudChat(request, cloud, context, stop)
             } else {
                 model.chat(prompt, null, budget > 0, stop, thinkingBudget = budget, request = request) { chunk ->
                     val now = SystemClock.elapsedRealtime()
@@ -663,7 +663,10 @@ class NoxService : Service() {
                 if (!destroyed && !generationCancelled) { elapsedMs = SystemClock.elapsedRealtime() - started; decodeStats = stats }
             }
             answer
-        }, { complete(it.ifBlank { "Модель не вернула текст." }, false, if (it.isBlank()) "other" else "chat") })
+        }, { answer ->
+            val kind = if (answer.isBlank()) "other" else cloud?.replyKind ?: "chat"
+            complete(answer.ifBlank { "Модель не вернула текст." }, false, kind)
+        })
         return true
     }
     internal fun newChat() = changeChat { chatArchive.newChat() }
@@ -1560,16 +1563,18 @@ class NoxService : Service() {
     private fun chatGptAgentEnabled() = uiPrefs.getBoolean("chatgpt_agent", false)
     internal fun cloudChatSelected() = uiPrefs.getBoolean("active_chatgpt", false)
 
-    private data class CloudModel(val slug: String, val effort: String)
+    private data class CloudModel(val slug: String, val effort: String, val replyKind: String)
 
-    private fun selectedCloudModel(): CloudModel? = ChatGptAuth.get(this).profile()?.selectedModel
-        ?.takeIf(String::isNotBlank)?.let { slug ->
-            CloudModel(slug, uiPrefs.getString("chatgpt_effort_$slug", "auto") ?: "auto")
+    private fun selectedCloudModel(): CloudModel? = ChatGptAuth.get(this).profile()
+        ?.takeIf { it.selectedModel.isNotBlank() }?.let { account ->
+            val slug = account.selectedModel
+            CloudModel(slug, uiPrefs.getString("chatgpt_effort_$slug", "auto") ?: "auto", account.replyKind)
         }
 
-    private fun generateCloudChat(request: String, cloud: CloudModel, stop: () -> Boolean): String {
+    private fun generateCloudChat(request: String, cloud: CloudModel, context: List<ContextTurn>, stop: () -> Boolean): String {
         var lastUpdate = 0L
-        return ChatGptPlanner(applicationContext).chat(request, cloud.slug, cloud.effort, stop) { partial ->
+        val previous = ConversationContext.cloudPrevious(context, cloud.replyKind)
+        return ChatGptPlanner(applicationContext).chat(request, cloud.slug, cloud.effort, stop, previous) { partial ->
             val now = SystemClock.elapsedRealtime()
             if (now - lastUpdate >= 80L) {
                 lastUpdate = now
@@ -1622,7 +1627,7 @@ class NoxService : Service() {
             val ownTurn = history.indexOfLast { it.user && it.text == text }
             if (ownTurn >= 0) history.take(ownTurn) else history
         }
-        val context = earlier.map { ContextTurn(it.user, it.text, it.state == "complete") }
+        val context = earlier.map { ContextTurn(it.user, it.text, it.state == "complete", it.kind) }
         // Preserve the existing smaller agent context; only current request authorizes actions.
         val previous = ConversationContext.previous(context.takeLast(4), 1400)
         val voiceToken = voiceEpoch
@@ -1922,7 +1927,9 @@ class NoxService : Service() {
                     }
                 } else model.withAgentPlanner(stop, shortDecisions = goal.arithmetic, block = executeGoal)
             } else if (cloud != null) {
-                generateCloudChat(text, cloud, stop).also { if (it.isNotBlank() && !stop()) replyKind = "chat" }
+                generateCloudChat(text, cloud, context, stop).also {
+                    if (it.isNotBlank() && !stop()) replyKind = cloud.replyKind
+                }
             } else {
                 val result = model.chat(if (inPlace) "Ответь на запрос текстом. Не заявляй о выполнении внешних действий или поиске, которых не было.\n" + prompt else prompt, image, thinkingBudget > 0, stop, thinkingBudget = thinkingBudget, request = text) { chunk ->
                 val now = SystemClock.elapsedRealtime()

@@ -10,7 +10,7 @@ internal object BranchPolicy {
             if (!selected.user || selected.state != "complete") return null
             selected
         } else {
-            if (selected.user || selected.state != "complete" || selected.kind != "chat") return null
+            if (selected.user || selected.state != "complete" || !ConversationContext.isTextReply(selected.kind)) return null
             previous?.takeIf { it.user && it.state == "complete" && it.id < selected.id } ?: return null
         }
         val text = (replacement ?: original.text).trim()

@@ -22,4 +22,26 @@ class ConversationContextTest {
         assertTrue(result.endsWith(request))
         assertTrue(result.contains("сокращено"))
     }
+
+    @Test fun onlyCompletePairsFromTheSameChatGptAccountAreShared() {
+        val account = "cloud_chat:owned"
+        val local = listOf(ContextTurn(true, "private local question"), ContextTurn(false, "local answer", kind = "chat"))
+        val other = listOf(ContextTurn(true, "other account question"), ContextTurn(false, "other answer", kind = "cloud_chat:other"))
+        val shared = listOf(ContextTurn(true, "cloud question"), ContextTurn(false, "cloud answer", kind = account))
+        val incomplete = listOf(ContextTurn(true, "incomplete question"), ContextTurn(false, "draft", false, account))
+        assertEquals(shared, ConversationContext.cloudPrevious(local + other + shared, account))
+        assertTrue(ConversationContext.cloudPrevious(shared + incomplete, account).isEmpty())
+        assertTrue(ConversationContext.cloudPrevious(shared, "cloud_chat:other").isEmpty())
+    }
+
+    @Test fun cloudContextKeepsPairOrderAndBoundsLongReplies() {
+        val account = "cloud_chat:owned"
+        val turns = (1..8).flatMap {
+            listOf(ContextTurn(true, "request $it"), ContextTurn(false, "x".repeat(5000), kind = account))
+        }
+        val previous = ConversationContext.cloudPrevious(turns, account)
+        assertEquals(listOf("request 6", "request 7", "request 8"), previous.filter(ContextTurn::user).map(ContextTurn::text))
+        assertTrue(previous.sumOf { it.text.length } <= 8000)
+        assertTrue(previous.last().text.contains("сокращено"))
+    }
 }

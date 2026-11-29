@@ -136,7 +136,7 @@ with sync_playwright() as playwright:
     page.evaluate("""window.cloudState = (extra = {}) => chatState('2', {
       chatGptConnected:true, chatGptAccount:'QA', loaded:true,
       activeCloud:true, chatGptAgent:true, chatGptSelected:'gpt-6.2-sol', chatGptEffort:'medium',
-      chatGptModels:[{id:'gpt-6.2-sol',name:'GPT',efforts:['medium','high']},
+      chatGptModels:[{id:'gpt-6.2-sol',name:'GPT 6.2 Ultra Professional Extended Reasoning',efforts:['medium','high']},
         {id:'gpt-next',name:'GPT Next',efforts:['high']},
         {id:'gpt-simple',name:'GPT Simple',efforts:[]}], ...extra
     }); cloudState({chatGptAgent:false})""")
@@ -149,11 +149,21 @@ with sync_playwright() as playwright:
     page.locator('#composerTools summary').click()
     page.locator('#mode').click()
     assert page.locator('#mode span').text_content() == 'Агент · GPT'
-    page.get_by_role('button', name='Выбрать модель: GPT', exact=True).click()
+    model_button = page.get_by_role(
+        'button', name='Выбрать модель: GPT 6.2 Ultra Professional Extended Reasoning', exact=True
+    )
+    for width in (320, 360, 412):
+        page.set_viewport_size({'width': width, 'height': 892})
+        assert page.locator('#prompt').bounding_box()['width'] >= 90
+        assert model_button.bounding_box()['height'] >= 44
+        send_box = page.locator('#send').bounding_box()
+        assert send_box['width'] >= 48 and send_box['x'] + send_box['width'] <= width
+    model_button.click()
     picker = page.locator('#activeModelChoice')
     current_effort = page.locator('#effortChoices input:checked')
     assert picker.input_value() == 'gpt:gpt-6.2-sol'
     assert current_effort.input_value() == 'medium'
+    page.locator('#chatGptUsage').wait_for()
     assert page.locator('#effortChoices input').count() == 3
     picker.select_option('gpt:gpt-next')
     assert current_effort.input_value() == 'auto'
@@ -185,6 +195,7 @@ with sync_playwright() as playwright:
     page.get_by_role('button', name='Выбрать модель: GPT Simple').click()
     picker.select_option('local:0')
     assert page.locator('#effortChoices input').count() == 4
+    page.locator('#chatGptUsage').wait_for(state='hidden')
     page.locator('#applyChoice').click()
     page.wait_for_function("commands.some(c => c.op === 'choice' && c.model === 0 && c.effort === 0)")
     assert page.evaluate("commands.filter(c => c.op === 'choice' || c.op === 'chatgpt_choice').length") == 4
