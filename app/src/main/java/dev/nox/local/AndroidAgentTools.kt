@@ -923,7 +923,8 @@ internal class AndroidAgentTools(
         if (goal.arithmetic && action.name !in setOf("apps", "launch", "observe", "click"))
             return ToolOutcome.RejectedBeforeAction("Для этой задачи нужны только кнопки калькулятора.")
         if (action.name == "launch" && !goal.allowsLaunch(action.arg))
-            return ToolOutcome.RejectedBeforeAction("Нужен калькулятор Samsung.")
+            return ToolOutcome.RejectedBeforeAction(if (goal.publicAvitoLookup) "Для этого поиска нужен Avito."
+                else "Запрошено другое приложение.")
         return when (action.name) {
             "apps" -> {
                 val pm = context.packageManager
@@ -945,7 +946,8 @@ internal class AndroidAgentTools(
                 if (!goal.matchesSearchApp(action.arg, label))
                     return ToolOutcome.RejectedBeforeAction("Выбрано не то приложение. Найди через apps именно приложение из запроса.")
                 val explicitlyRequested = goal.directOpenPackage(apps) == action.arg ||
-                    goal.searchLaunchPackage(apps) == action.arg
+                    goal.searchLaunchPackage(apps) == action.arg ||
+                    (goal.publicAvitoLookup && action.arg == CLOUD_AVITO_PACKAGE)
                 authorize(action.arg, explicitlyRequested)
                 goal.launched(action.arg, label)
                 val already = runCatching { ui {
