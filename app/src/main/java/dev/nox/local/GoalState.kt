@@ -83,7 +83,9 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
         if (telegramOpenWrite) TelegramDraft.isTelegram(pkg)
         else (directOpenTarget ?: searchTarget ?: clickApp)?.let { SearchNavigation.matchesApp(it, label, pkg) } ?: true
     val arithmetic: Boolean get() = formula != null
-    fun allowsLaunch(pkg: String) = (!arithmetic || pkg == CALC) && (!explicitClick || clickApp != null)
+    val publicAvitoLookup = RequestRouter.publicAvitoLookup(request)
+    fun allowsLaunch(pkg: String) = (!arithmetic || pkg == CALC) &&
+        (!publicAvitoLookup || pkg == CLOUD_AVITO_PACKAGE) && (!explicitClick || clickApp != null)
     private var verifiedClickSeq: Long? = null
     private var verifiedClickPkg: String? = null
     private fun matchingClickNode(o: GoalObservation): GoalNode? {

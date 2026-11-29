@@ -1,10 +1,19 @@
 package dev.nox.local
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CloudUiProjectionTest {
+    @Test fun explicitPublicAvitoLookupDoesNotAuthorizeAnotherApp() {
+        val goal = GoalState("Найди на Авито RTX 4060 и сравни два объявления")
+        assertTrue(goal.publicAvitoLookup)
+        assertTrue(goal.allowsLaunch(CLOUD_AVITO_PACKAGE))
+        assertFalse(goal.allowsLaunch("com.android.chrome"))
+        assertFalse(GoalState("Объясни, как искать на Авито").publicAvitoLookup)
+    }
+
     private fun search(id: String, label: String = "Поиск", enabled: Boolean = true, editable: Boolean = false) =
         GoalNode("", label, id, description = label, kind = "ImageButton",
             enabled = enabled, clickable = true, editable = editable)

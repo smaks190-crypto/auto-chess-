@@ -331,6 +331,8 @@ internal class AndroidAgentTools(
         }
         if (goal.searchNavigation && snapshot == null)
             return if (goal.hasLaunched) null else goal.searchLaunchPackage(apps)?.let { AgentDecision.Tool("launch", it) }
+        if (goal.publicAvitoLookup && snapshot == null && !goal.hasLaunched && CLOUD_AVITO_PACKAGE in apps)
+            return AgentDecision.Tool("launch", CLOUD_AVITO_PACKAGE)
         val current = snapshot ?: return null
         val observed = goalObservation(current)
         if (goal.searchNavigation) {

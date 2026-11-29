@@ -16,6 +16,12 @@ internal object RequestRouter {
             text.startsWith("сколько будет ") || text.matches(Regex("[0-9 +*/=().−-]+"))
     }
 
+    fun publicAvitoLookup(request: String): Boolean {
+        val text = normalized(request)
+        return Regex("^(?:найди|поищи|посмотри|сравни)\\s+.+$").matches(text) &&
+            Regex("(^|\\s)(?:на|в) авито(?=\\s|[,.!?]|$)").containsMatchIn(text)
+    }
+
     fun route(request: String, hasImage: Boolean, classify: (String) -> String): RequestMode {
         if (hasImage || standaloneChat(request)) return RequestMode.CHAT
         if (TelegramDraft.request(request) != null) return RequestMode.AGENT
@@ -23,8 +29,7 @@ internal object RequestRouter {
         // Explicit interface actions do not need another model generation.
         if (Regex("^(открой|запусти|нажми|прокрути|найди чат|прочитай экран)\\s+.+$").matches(text) ||
             text == "прочитай экран") return RequestMode.AGENT
-        if (Regex("^(?:найди|поищи|посмотри|сравни)\\s+.+$").matches(text) &&
-            Regex("(^|\\s)(?:на|в) авито(?=\\s|[,.!?]|$)").containsMatchIn(text)) return RequestMode.AGENT
+        if (publicAvitoLookup(text)) return RequestMode.AGENT
         if (ChatResponsePolicy.directTextRequest(text)) return RequestMode.CHAT
         val prompt = """Классифицируй только текущую просьбу. Верни ровно CHAT или AGENT.
             |CHAT — разговор, вопрос, объяснение, вычисление, написание текста без действий на телефоне.
