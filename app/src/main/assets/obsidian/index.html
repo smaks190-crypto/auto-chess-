@@ -638,14 +638,19 @@ function drawVoice(){
  ctx.globalAlpha=1;
  if(!reduced&&!voiceFrame)voiceFrame=requestAnimationFrame(()=>{voiceFrame=0;drawVoice()});
 }
+function enterAssistantChat(notifyNative){
+ if(!$('effortSheet').hidden)closeModelChoice(false);
+ if(voiceOpen)closeVoice(true,notifyNative);
+ tab('chat');
+}
 function receive(st){
- if(st.type==='assistant_show_chat'){if(voiceOpen)closeVoice(true,false);tab('chat');return}
- if(st.type==='assistant_listen'){if(voiceOpen)closeVoice(true,false);tab('chat');beginVoiceUi();return}
+ if(st.type==='assistant_show_chat'){enterAssistantChat(false);return}
+ if(st.type==='assistant_listen'){enterAssistantChat(false);beginVoiceUi();return}
  if(st.type==='assistant_voice_cancel'){if(voiceOpen)closeVoice(true,false);return}
  if(st.type==='draft'){
    if(typeof st.text!=='string'||!st.text.trim())return;
-   if(voiceOpen)closeVoice(true);
-   dictatedDraft=null;tab('chat');const old=$('prompt').value.trimEnd();$('prompt').value=[old,st.text.trim()].filter(Boolean).join('\n');
+   enterAssistantChat(true);
+   dictatedDraft=null;const old=$('prompt').value.trimEnd();$('prompt').value=[old,st.text.trim()].filter(Boolean).join('\n');
    updateInput();return
  }
  if(st.type==='ack'){

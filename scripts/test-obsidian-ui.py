@@ -14,6 +14,7 @@ with sync_playwright() as playwright:
     page.evaluate("""() => {
       const channel = new MessageChannel();
       window.commands = [];
+      window.assistantEvent = message => channel.port2.postMessage(JSON.stringify(message));
       channel.port2.onmessage = event => commands.push(JSON.parse(event.data));
       window.postMessage('nox-init', '*', [channel.port1]);
       window.chatState = (id, extra={}) => channel.port2.postMessage(JSON.stringify({
@@ -75,10 +76,19 @@ with sync_playwright() as playwright:
     page.locator('#effortChoices').get_by_text('Глубоко').click()
     page.locator('#applyChoice').click()
     page.wait_for_function("commands.some(command => command.op === 'choice' && command.model === 0 && command.effort === 3)")
+    page.evaluate("assistantEvent({type:'ack', op:'choice', ok:true})")
     page.evaluate("chatState('1', {tasks:[{title:'Открыть калькулятор',detail:'Калькулятор открыт',state:'verified'}]})")
     page.locator('[data-tab=actions]').click()
     page.get_by_text('Калькулятор открыт', exact=True).wait_for()
     page.locator('[data-filter=failed]').click()
     page.get_by_text('Нет действий с таким статусом.').wait_for()
+    page.locator('[data-tab=settings]').click()
+    page.locator('#effortSettings').click()
+    page.locator('#modelChoices').get_by_text('Qwen 3.5 2B').click()
+    page.evaluate("assistantEvent({type:'draft', text:'Из панели'})")
+    page.locator('#effortSheet').wait_for(state='hidden')
+    page.wait_for_function("document.querySelector('#prompt').value.includes('Из панели')")
+    assert not page.locator('#screen-chat').get_attribute('hidden')
+    assert not page.evaluate("commands.some(command => command.op === 'choice' && command.model === 1)")
     assert not errors, errors
     print('WebView regression passed')

@@ -1208,6 +1208,7 @@ class MainActivity : ComponentActivity() {
     internal fun acceptAssistantInvocation() {
         if (foregroundAssistantTarget() !== this) return
         if (::matrix.isInitialized) matrix.dismiss()
+        closeHistoryDrawer()
         val s = service
         val existing = webDictationId
         if (existing != null && s != null && s.webDictationSession == existing && s.webDictationActive &&
@@ -1285,6 +1286,7 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(AssistantHandoff.EXTRA_TICKET)
         val handoff = AssistantHandoff.gate.consumeHandoff(ticket, AssistantHandoff.active(this),
             DeviceInteraction.unlocked(this)) ?: return
+        closeHistoryDrawer()
         pendingAssistantCommand = null
         if (handoff.execute) {
             pendingAssistantShowChat = true
