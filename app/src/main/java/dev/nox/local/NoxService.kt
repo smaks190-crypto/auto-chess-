@@ -1807,8 +1807,7 @@ class NoxService : Service() {
             }
         }
         val originalGoal = GoalState(text)
-        val avitoQuery = if (!screenRequest && image == null && document == null) AvitoRequest.parse(text) else null
-        val deterministic = !screenRequest && image == null && document == null && (originalGoal.requiresNoModel || avitoQuery != null)
+        val deterministic = !screenRequest && image == null && document == null && originalGoal.requiresNoModel
         val preferCloud = useCloud && !screenRequest && image == null && !deterministic
         val explicitAgent = !screenRequest && image == null && document == null &&
             (forceAgent || (preferCloud && originalGoal.exactArithmetic) ||
@@ -1905,23 +1904,6 @@ class NoxService : Service() {
                 "Не удалось передать управление из голосовой панели. Действия не выполнены."
             } else if (mode == RequestMode.AGENT && stop()) {
                 "Задача отменена."
-            } else if (avitoQuery != null) {
-                val journalId = requireNotNull(actionId)
-                main.post { agentRunning = true; publish() }
-                val result = AvitoComparison.run(applicationContext, avitoQuery,
-                    active = { !stop() && unlocked() },
-                    launch = { intent ->
-                        val navigation = NoxNavigationService.current
-                        navigation != null && !stop() && unlocked() && runCatching {
-                            navigation.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }.isSuccess
-                    },
-                    beforeAction = { label -> announceAgent(label, stop) },
-                    beforeMutation = { taskJournal.beforeMutation(journalId) },
-                    mutationObserved = { observed -> taskJournal.resolveMutation(journalId, observedEffect = observed) })
-                actionVerified = result.verified
-                actionDetail = result.text
-                result.text
             } else if (mode == RequestMode.AGENT) {
                 val journalId = actionId ?: taskJournal.start(taskChat, text, forceAgent, preferCloud)
                 main.post { if (!destroyed) showAction(journalId, text) }
