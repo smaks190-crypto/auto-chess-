@@ -1629,13 +1629,15 @@ class NoxService : Service() {
     }
 
     /** System panel is a command surface, not an Activity launcher. */
-    internal fun askInPlace(command: String, speak: Boolean = false, prepareAgent: (() -> Boolean)? = null): Long? {
+    internal fun askInPlace(command: String, speak: Boolean = false, prepareAgent: (() -> Boolean)? = null,
+                            screen: AssistantInvocationScreen? = null): Long? {
         if (busy || destroyed || !unlocked() || !AssistantHandoff.active(this) ||
             command.isBlank() || command.length > 2000) return null
         assistantReply = ""
         val id = ++assistantRequestId
         val effort = runCatching { ChatEffort.valueOf(uiPrefs.getString(ChatMode.WORK.localEffortKey, "AUTO") ?: "AUTO") }.getOrDefault(ChatEffort.AUTO)
-        ask(command, speak = speak, thinkingBudget = effort.forModel(loaded?.index).budget(command, false), inPlace = true, prepareAgent = prepareAgent)
+        ask(command, speak = speak, thinkingBudget = effort.forModel(loaded?.index).budget(command, false),
+            inPlace = true, prepareAgent = prepareAgent, assistantScreen = screen)
         return id
     }
 
@@ -1740,7 +1742,7 @@ class NoxService : Service() {
                      thinkingBudget: Int = if (deep) 1024 else 0, forceAgent: Boolean = false,
                      inPlace: Boolean = false, prepareAgent: (() -> Boolean)? = null,
                      resumedActionId: Long? = null, resumedCloud: Boolean? = null,
-                     document: ChatDocument? = null) {
+                     document: ChatDocument? = null, assistantScreen: AssistantInvocationScreen? = null) {
         val text = command.trim()
         if (text.isEmpty() || busy || destroyed || !unlocked()) {
             if (resumedActionId != null) finishAction("Задача ожидает открытого чата Нокс.", "interrupted")
@@ -1840,10 +1842,10 @@ class NoxService : Service() {
         if (screenRequest) {
             val refusal = when {
                 screenVision == null -> "Для анализа экрана нужна установленная локальная модель с включённым зрением."
-                screenFrame == null && (!inPlace || prepareAgent == null) ->
+                !inPlace && screenFrame == null ->
                     "Задай вопрос из панели Нокса поверх приложения, которое нужно увидеть."
-                screenFrame == null && NoxNavigationService.current == null ->
-                    "Для анализа экрана включи службу навигации Нокс в специальных возможностях Android."
+                inPlace && assistantScreen == null ->
+                    "Разреши доступ к экрану в настройках системного ассистента Android и вызови Нокс заново."
                 else -> null
             }
             if (refusal != null) {
@@ -1905,11 +1907,13 @@ class NoxService : Service() {
             traceMemory("request_start")
             val start = SystemClock.elapsedRealtime()
             val deadline = SystemClock.elapsedRealtime() + 240_000L
+            var invocationFrameCaptured = false
             val stop = { destroyed || generationCancelled || SystemClock.elapsedRealtime() >= deadline ||
                 (cloud != null && !unlocked()) ||
                 (inPlace && !AssistantVoiceCommand.canRunAgent(AssistantHandoff.active(this), unlocked())) ||
                 (screenRequest && (!unlocked() || (screenFrame != null &&
-                    (!LivePerception.active || LivePerception.epoch != captureEpoch)))) }
+                    (!LivePerception.active || LivePerception.epoch != captureEpoch)) ||
+                    (invocationFrameCaptured && assistantScreen?.allowed?.invoke() != true))) }
             if (lazyConfig != null) {
                 val loadAllowed = { !stop() && unlocked() }
                 check(loadAllowed()) { "Загрузка модели отменена." }
@@ -1937,12 +1941,11 @@ class NoxService : Service() {
                 val file = File.createTempFile("screen-question-", ".jpg", cacheDir)
                 try {
                     val captured = if (screenFrame != null) { file.writeBytes(screenFrame); true }
-                        else runCatching { NoxNavigationService.current?.readCurrentWindow(file) {
-                            !stop() && unlocked()
-                        } == true }.getOrDefault(false)
+                        else runCatching { assistantScreen?.write?.invoke(file) == true }.getOrDefault(false)
+                            .also { invocationFrameCaptured = it }
                     android.util.Log.i("NoxVision", "route=screen capture=" +
                         if (captured) "ready" else "unavailable")
-                    if (!captured) "Свежий кадр приложения недоступен. Спроси об экране из панели Нокса поверх открытого приложения."
+                    if (!captured) "Android не передал кадр приложения. Открой нужное приложение на весь экран и вызови Нокс заново."
                     else {
                         val result = runCatching {
                             withVisionModel(requireNotNull(screenVision), stop) { vision ->

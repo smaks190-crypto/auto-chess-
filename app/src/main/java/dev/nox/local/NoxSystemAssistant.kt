@@ -6,6 +6,11 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.Manifest
+import android.app.assist.AssistStructure
+import android.graphics.Bitmap
+import android.graphics.Point
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.os.IBinder
@@ -13,6 +18,7 @@ import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.text.InputFilter
+import android.text.InputType
 import android.text.TextWatcher
 import android.text.Editable
 import android.widget.EditText
@@ -31,6 +37,7 @@ import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 import android.speech.RecognitionService
 import android.speech.SpeechRecognizer
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -39,6 +46,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -90,7 +98,8 @@ class NoxSystemAssistant : VoiceInteractionService() {
         super.onReady()
         readyService = java.lang.ref.WeakReference(this)
         runCatching {
-            setDisabledShowContext(VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT)
+            // Android's own consent and per-app restrictions decide whether context is supplied.
+            setDisabledShowContext(0)
         }
     }
     override fun onShutdown() {
@@ -105,8 +114,13 @@ class NoxAssistantSessionService : VoiceInteractionSessionService() {
     override fun onNewSession(args: Bundle?): VoiceInteractionSession = NoxAssistantSession(this)
 }
 
-/** Use the existing app and its single microphone owner rather than capturing in a second service.
- * No assist bundle, screenshot or externally supplied command is read. */
+/** Capability tied to one visible external assistant invocation. */
+internal class AssistantInvocationScreen(
+    val allowed: () -> Boolean,
+    val write: (File) -> Boolean
+)
+
+/** Use the existing microphone owner. System context is used only for a local screen question. */
 private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSession(ctx) {
     private val main = Handler(Looper.getMainLooper())
     private var status: TextView? = null
@@ -134,6 +148,15 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
     private var modelLoadAttempted = false
     private var requestId: Long? = null
     private var agentHandoff: CompletableFuture<Boolean>? = null
+    private data class ScreenTarget(val bounds: Rect, val displayWidth: Int, val displayHeight: Int)
+    private data class ScreenFrame(val image: Bitmap, val target: ScreenTarget)
+    private val screenContext = AssistantScreenContext(SystemClock::elapsedRealtime, Bitmap::recycle)
+    private var screenTarget: ScreenTarget? = null
+    private var prepared = false
+    @Volatile private var screenOpen = false
+    @Volatile private var screenDeadline = 0L
+    private var screenStatus = "callback_missing"
+    private val expireScreen = Runnable { clearScreen("expired") }
     private fun dp(value: Int) = (value * ctx.resources.displayMetrics.density + .5f).toInt()
     private fun allowed() = shown && AssistantHandoff.active(ctx) &&
         (if (restricted) DeviceInteraction.lockedPanel(ctx) else DeviceInteraction.unlocked(ctx))
@@ -159,6 +182,7 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
         override fun run() {
             if (!shown) return
             if (!allowed()) {
+                clearScreen("revoked")
                 cancelRecording()
                 if (restricted) hide() else refresh()
                 return
@@ -303,6 +327,18 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
             DeviceInteraction.unlocked(ctx) && it.assistantCanStayInChat() &&
                 NoxSystemAssistant.wakeCommand?.first.isNullOrBlank()
         }
+        val contextFlags = SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT
+        val eligible = !prepared && inAppTarget == null && NoxSystemAssistant.wakeCommand == null &&
+            DeviceInteraction.unlocked(ctx) && AssistantHandoff.active(ctx) &&
+            (showFlags and contextFlags) == contextFlags && permitsScreenContext()
+        prepared = true
+        screenContext.begin(eligible)
+        if (eligible) {
+            screenOpen = true
+            screenDeadline = SystemClock.elapsedRealtime() + AssistantScreenContext.MAX_AGE_MS
+            screenStatus = "callback_missing"
+            main.postDelayed(expireScreen, AssistantScreenContext.MAX_AGE_MS)
+        } else clearScreen("not_requested")
         // Disable UI before Android creates or shows the assistant window.
         setUiEnabled(inAppTarget == null)
     }
@@ -315,7 +351,7 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
         val wake = NoxSystemAssistant.takeWakeCommand()
         if (target != null) {
             target.acceptAssistantInvocation()
-            main.post { hide() }
+            main.post { hide(); finish() }
             return
         }
         getWindow().window?.apply {
@@ -359,6 +395,8 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
         release()
         super.onHide()
         handoff?.complete(true)
+        // Source callbacks do not carry invocation IDs. End the binder session before reusing UI.
+        runCatching { finish() }
     }
 
     override fun onDestroy() {
@@ -399,6 +437,7 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
     }
 
     private fun release() {
+        clearScreen("revoked")
         main.removeCallbacks(tick)
         inAppTarget = null
         autoStartDeadline = 0L
@@ -415,6 +454,133 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
         service = null
         input?.setText("")
         notice = null
+    }
+
+    override fun onLockscreenShown() {
+        clearScreen("revoked")
+        super.onLockscreenShown()
+    }
+
+    private fun permitsScreenContext(): Boolean = runCatching {
+        (getUserDisabledShowContext() and (SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT)) == 0
+    }.getOrDefault(false)
+
+    private fun screenAllowed() = screenOpen && SystemClock.elapsedRealtime() < screenDeadline &&
+        DeviceInteraction.unlocked(ctx) && AssistantHandoff.active(ctx) && permitsScreenContext()
+
+    private fun clearScreen(reason: String) {
+        main.removeCallbacks(expireScreen)
+        screenOpen = false
+        screenTarget = null
+        screenStatus = reason
+        screenContext.clear()
+    }
+
+    override fun onHandleAssist(state: AssistState) {
+        if (!screenAllowed()) return
+        val target = runCatching { assistantScreenTarget(state) }.getOrNull()
+        if (target == null || screenTarget != null) {
+            clearScreen("target_rejected")
+            return
+        }
+        screenTarget = target
+        screenContext.targetObserved(true)
+    }
+
+    override fun onHandleScreenshot(screenshot: Bitmap?) {
+        if (!screenAllowed()) {
+            screenshot?.recycle()
+            return
+        }
+        if (screenshot == null || screenshot.width.toLong() * screenshot.height > 12_000_000L) {
+            screenshot?.recycle()
+            clearScreen("image_rejected")
+            return
+        }
+        screenContext.imageObserved(screenshot)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun assistantScreenTarget(state: AssistState): ScreenTarget? {
+        if (!state.isFocused || state.count != 1) return null
+        val structure = state.assistStructure ?: return null
+        val pkg = structure.activityComponent?.packageName ?: return null
+        if (pkg == ctx.packageName || pkg in setOf("android", "com.android.systemui", "com.android.settings",
+                "dev.nox.local", "dev.nox.local.dev") || pkg.contains("permissioncontroller") ||
+            pkg.contains("packageinstaller") || structure.windowNodeCount != 1) return null
+        val window = structure.getWindowNodeAt(0)
+        if (window.displayId != Display.DEFAULT_DISPLAY || !safeRoot(window.rootViewNode)) return null
+        val display = ctx.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY) ?: return null
+        val size = Point().also(display::getRealSize)
+        val left = window.left
+        val top = window.top
+        val width = window.width
+        val height = window.height
+        if (left < 0 || top < 0 || width <= size.x / 2 || height <= size.y / 2 ||
+            width > size.x - left || height > size.y - top) return null
+        val bounds = Rect(left, top, left + width, top + height)
+        val windowManager = ctx.createDisplayContext(display).getSystemService(WindowManager::class.java) ?: return null
+        val insets = windowManager.maximumWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
+            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        if (!bounds.intersect(insets.left, insets.top, size.x - insets.right, size.y - insets.bottom)) return null
+        return ScreenTarget(bounds, size.x, size.y)
+    }
+
+    private fun safeRoot(root: AssistStructure.ViewNode): Boolean {
+        val remaining = ArrayDeque<AssistStructure.ViewNode>()
+        remaining.add(root)
+        var examined = 0
+        while (remaining.isNotEmpty()) {
+            val node = remaining.removeLast()
+            if (++examined > 500 || node.isAssistBlocked) return false
+            val type = node.inputType
+            val variation = type and InputType.TYPE_MASK_VARIATION
+            when (type and InputType.TYPE_MASK_CLASS) {
+                InputType.TYPE_CLASS_TEXT -> if (variation in setOf(InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                        InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) return false
+                InputType.TYPE_CLASS_NUMBER -> if (variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD) return false
+            }
+            if (node.childCount > 500 - examined - remaining.size) return false
+            for (index in 0 until node.childCount) remaining.add(node.getChildAt(index))
+        }
+        return true
+    }
+
+    private fun writeInvocationScreen(file: File): Boolean {
+        val claimed = CompletableFuture<ScreenFrame?>()
+        if (!main.post {
+                val target = screenTarget
+                val image = if (screenAllowed() && target != null) screenContext.take() else null
+                if (image == null || target == null) {
+                    android.util.Log.i("NoxVision", "route=screen assist=$screenStatus")
+                    claimed.complete(null)
+                } else if (!claimed.complete(ScreenFrame(image, target))) image.recycle()
+            }) return false
+        val frame = try {
+            claimed.get(1000, TimeUnit.MILLISECONDS)
+        } catch (error: Exception) {
+            if (!claimed.complete(null)) claimed.getNow(null)?.image?.recycle()
+            if (error is InterruptedException) Thread.currentThread().interrupt()
+            return false
+        } ?: return false
+        val image = frame.image
+        val target = frame.target
+        try {
+            if (!screenAllowed() || image.width != target.displayWidth || image.height != target.displayHeight)
+                return false
+            val bounds = target.bounds
+            val crop = Bitmap.createBitmap(image, bounds.left, bounds.top, bounds.width(), bounds.height())
+            try {
+                val ratio = (1280.0 / maxOf(crop.width, crop.height)).coerceAtMost(1.0)
+                val scaled = if (ratio == 1.0) crop else Bitmap.createScaledBitmap(crop,
+                    (crop.width * ratio).toInt().coerceAtLeast(1), (crop.height * ratio).toInt().coerceAtLeast(1), true)
+                try {
+                    return screenAllowed() && file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                } finally { if (scaled !== crop) scaled.recycle() }
+            } finally { if (crop !== image) crop.recycle() }
+        } finally {
+            image.recycle()
+        }
     }
 
     private fun maybeAutoStart() {
@@ -512,7 +678,9 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
         }
         pendingCommand = null
         requestId = if (restricted) s.askLockedInPlace(command, speak = speak)
-            else s.askInPlace(command, speak = speak, prepareAgent = ::handoffToAgent)
+            else s.askInPlace(command, speak = speak, prepareAgent = ::handoffToAgent,
+                screen = if (AssistantVoiceCommand.isScreenRequest(command) && permitsScreenContext())
+                    AssistantInvocationScreen(::screenAllowed, ::writeInvocationScreen) else null)
         if (requestId == null) notice = "Не удалось запустить команду"
         else {
             notice = null
