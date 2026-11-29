@@ -1,0 +1,10 @@
+<resources>
+    <style name="NoxDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#C3B4FF</item>
+        <item name="android:colorBackground">#191B21</item>
+        <item name="android:colorBackgroundFloating">#191B21</item>
+        <item name="android:textColorPrimary">#F3F2F0</item>
+        <item name="android:textColorSecondary">#B2B4C0</item>
+        <item name="android:backgroundDimAmount">0.44</item>
+    </style>
+</resources>
