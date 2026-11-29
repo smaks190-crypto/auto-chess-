@@ -28,6 +28,8 @@ class RequestRouterTest {
         noClassifier("Перефразируй одним предложением: встреча завтра", RequestMode.CHAT)
         noClassifier("Напиши короткое письмо о встрече", RequestMode.CHAT)
         noClassifier("Объясни принцип работы", RequestMode.CHAT)
+        noClassifier("Объясни круговорот воды", RequestMode.CHAT)
+        noClassifier("Explain the water cycle in five paragraphs.", RequestMode.CHAT)
         noClassifier("Как открыть Telegram?", RequestMode.CHAT)
     }
     @Test fun combinedTextAndDeviceRequestsStillUseClassifier() {
@@ -40,7 +42,9 @@ class RequestRouterTest {
         assertEquals(RequestMode.AGENT, mode)
     }
     @Test fun ambiguousRecipientAndLiveAppRequestsAreNotForcedToChat() {
-        for (request in listOf("Напиши сообщение Сане", "Объясни что видно на экране", "Как открыть Telegram и отправь сообщение")) {
+        for (request in listOf("Напиши сообщение Сане", "Объясни что видно на экране",
+            "Как открыть Telegram и отправь сообщение", "Explain what is on my screen",
+            "Explain the answer, then open calculator", "Объясни результат и включи фонарик")) {
             assertEquals(RequestMode.AGENT, RequestRouter.route(request, false) { "AGENT" })
         }
     }

@@ -825,9 +825,9 @@ internal class AndroidAgentTools(
             "apps" -> {
                 val pm = context.packageManager
                 val list = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                    .distinctBy { it.activityInfo.packageName }
+                    .filter { permitted(it.activityInfo.packageName) }
                     .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
-                    .distinctBy { it.second }
-                    .filter { permitted(it.second) }
                     .filter { action.arg.isBlank() || it.first.contains(action.arg, true) || it.second.contains(action.arg, true) ||
                         SearchNavigation.matchesApp(action.arg, it.first, it.second) }
                     .sortedBy { it.first.lowercase(Locale.ROOT) }.take(80)
