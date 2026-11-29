@@ -551,11 +551,15 @@ internal class AndroidAgentTools(
         context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault(pkg)
 
-    private fun authorize(pkg: String) {
+    private fun authorize(pkg: String, explicitlyRequested: Boolean = false) {
         checkActive()
         require(permitted(pkg)) { "Управление этим приложением запрещено" }
         if (permissions.blocked(pkg)) throw AgentDenied("Управление «" + appLabel(pkg) + "» запрещено в настройках Нокса.")
         if (permissions.allowed(pkg)) return
+        if (explicitlyRequested) {
+            permissions.apply(pkg, AppGrant.ONCE)
+            return
+        }
         val choice = choose("Управление «" + appLabel(pkg) + "»\n" + pkg +
             "\nРазрешает открытие, чтение экрана и проверенные безопасные действия. Остальные действия требуют отдельного подтверждения.",
             listOf("Разрешать всегда", "Разрешить на эту задачу", "Запретить всегда", "Отмена"))
@@ -834,7 +838,9 @@ internal class AndroidAgentTools(
                     "Сначала вызови apps по имени приложения из запроса. Запуск не выполнялся. Не угадывай пакет.")
                 if (!goal.matchesSearchApp(action.arg, label))
                     return ToolOutcome.RejectedBeforeAction("Выбрано не то приложение. Найди через apps именно приложение из запроса.")
-                authorize(action.arg)
+                val explicitlyRequested = goal.directOpenPackage(apps) == action.arg ||
+                    goal.searchLaunchPackage(apps) == action.arg
+                authorize(action.arg, explicitlyRequested)
                 goal.launched(action.arg, label)
                 val already = runCatching { ui {
                     require(nav().rootInActiveWindow?.packageName?.toString() == action.arg) { "Другое приложение" }
@@ -878,7 +884,6 @@ internal class AndroidAgentTools(
             "back", "home" -> {
                 val pkg = ui { nav().rootInActiveWindow?.packageName?.toString().orEmpty() }
                 authorize(pkg)
-                confirmed(appLabel(pkg) + "\n" + if (action.name == "back") "Назад" else "На главный экран")
                 actionGate.before(if (action.name == "back") "Возвращаюсь назад." else "Перехожу на главный экран.")
                 snapshot = null
                 goal.mutation()
