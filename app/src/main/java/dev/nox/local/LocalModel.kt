@@ -70,7 +70,8 @@ internal class LocalModel : AutoCloseable {
     }
 
     fun chat(command: String, image: File?, deep: Boolean, cancelled: () -> Boolean, thinkingBudget: Int = if (deep) 1024 else 0, request: String = command, update: (String) -> Unit): String {
-        val prompt = PromptPolicy.build(command) + "\n" + ChatResponsePolicy.instruction(request) + "\nОтвечай естественно и по существу."
+        val prompt = PromptPolicy.build(command) + "\n" + ChatResponsePolicy.instruction(request) +
+            "\n" + ChatResponsePolicy.PRESENTATION + "\nОтвечай естественно и по существу."
         lastChatStats = null
         lastChatAttempts = 0
         val outputLimit = ChatResponsePolicy.outputBudget(request, image != null, thinkingBudget)

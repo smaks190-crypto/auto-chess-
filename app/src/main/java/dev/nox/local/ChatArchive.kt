@@ -8,7 +8,7 @@ import java.util.UUID
 
 /** Local chat storage. All calls are on the service main thread; each mutation is atomic.
  * The keyguard assistant deliberately has no reference to this store. */
-internal class ChatArchive(context: Context) : SQLiteOpenHelper(context, "nox_chats.db", null, 2) {
+internal class ChatArchive(context: Context) : SQLiteOpenHelper(context, "nox_chats.db", null, 3) {
     data class ThreadInfo(val id: String, val title: String, val updated: Long)
     companion object {
         const val NEW_TITLE = "Новый чат"
@@ -17,15 +17,18 @@ internal class ChatArchive(context: Context) : SQLiteOpenHelper(context, "nox_ch
     override fun onConfigure(db: SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true) }
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE chats(id TEXT PRIMARY KEY, title TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, parent_chat_id TEXT, fork_message_id INTEGER)")
-        db.execSQL("CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE, is_user INTEGER NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'other')")
+        db.execSQL("CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE, is_user INTEGER NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'other', elapsed_ms INTEGER)")
         db.execSQL("CREATE INDEX messages_chat ON messages(chat_id, id)")
         db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        check(oldVersion == 1 && newVersion == 2)
-        db.execSQL("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'")
-        db.execSQL("ALTER TABLE chats ADD COLUMN parent_chat_id TEXT")
-        db.execSQL("ALTER TABLE chats ADD COLUMN fork_message_id INTEGER")
+        check(oldVersion in 1..2 && newVersion == 3)
+        if (oldVersion == 1) {
+            db.execSQL("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'other'")
+            db.execSQL("ALTER TABLE chats ADD COLUMN parent_chat_id TEXT")
+            db.execSQL("ALTER TABLE chats ADD COLUMN fork_message_id INTEGER")
+        }
+        db.execSQL("ALTER TABLE messages ADD COLUMN elapsed_ms INTEGER")
     }
     private fun <T> transaction(block: (SQLiteDatabase) -> T): T {
         val db = writableDatabase
@@ -58,6 +61,7 @@ internal class ChatArchive(context: Context) : SQLiteOpenHelper(context, "nox_ch
         val row = db.insertOrThrow("messages", null, ContentValues().apply {
             put("chat_id", id); put("is_user", if (turn.user) 1 else 0)
             put("text", turn.text); put("state", turn.state); put("created", now); put("kind", turn.kind)
+            if (!turn.user) turn.elapsedMs?.let { put("elapsed_ms", it) }
         })
         db.update("chats", ContentValues().apply { put("updated", now) }, "id=?", arrayOf(id))
         if (turn.user) {
@@ -86,13 +90,23 @@ internal class ChatArchive(context: Context) : SQLiteOpenHelper(context, "nox_ch
         append(db, id, turn)
     }
     fun messages(id: String, limit: Int): List<NoxService.Turn> =
-        readableDatabase.rawQuery("SELECT id,is_user,text,state,kind FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT ?",
+        readableDatabase.rawQuery("SELECT id,is_user,text,state,kind,elapsed_ms FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT ?",
             arrayOf(id, limit.toString())).use { cursor ->
             buildList {
-                while (cursor.moveToNext()) add(NoxService.Turn(cursor.getInt(1) == 1, cursor.getString(2),
-                    cursor.getLong(0), cursor.getString(3), cursor.getString(4)))
+                while (cursor.moveToNext()) {
+                    val user = cursor.getInt(1) == 1
+                    val raw = cursor.getString(2)
+                    add(NoxService.Turn(user, if (user) raw else publicReplyText(raw),
+                        cursor.getLong(0), cursor.getString(3), cursor.getString(4),
+                        if (cursor.isNull(5)) null else cursor.getLong(5)))
+                }
             }.asReversed()
         }
+    fun completeReply(chatId: String, messageId: Long): String? = readableDatabase.rawQuery(
+        """SELECT text FROM messages WHERE chat_id=? AND id=? AND is_user=0 AND state='complete'
+            AND chat_id=(SELECT value FROM meta WHERE key='active')""".trimIndent(),
+        arrayOf(chatId, messageId.toString())
+    ).use { if (it.moveToFirst()) it.getString(0) else null }
     fun count(id: String): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM messages WHERE chat_id=?", arrayOf(id)).use {
         it.moveToFirst(); it.getInt(0)
     }
@@ -115,7 +129,7 @@ internal class ChatArchive(context: Context) : SQLiteOpenHelper(context, "nox_ch
         val plan = BranchPolicy.plan(selected, previous, replacement) ?: return@transaction null
         val next = create(db)
         // A branch is an independent snapshot; deleting it cannot delete the original.
-        db.execSQL("INSERT INTO messages(chat_id,is_user,text,state,created,kind) SELECT ?,is_user,text,state,created,kind FROM messages WHERE chat_id=? AND id<? ORDER BY id",
+        db.execSQL("INSERT INTO messages(chat_id,is_user,text,state,created,kind,elapsed_ms) SELECT ?,is_user,text,state,created,kind,elapsed_ms FROM messages WHERE chat_id=? AND id<? ORDER BY id",
             arrayOf<Any>(next, source, plan.fromUser))
         append(db, next, NoxService.Turn(true, plan.text))
         db.update("chats", ContentValues().apply {

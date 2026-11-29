@@ -1,5 +1,6 @@
 package dev.nox.local
 
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -33,6 +34,34 @@ class ObsidianCommandTest {
             """{"op":"chat_regenerate","message":"9","agent":true}"""))
             assertNull(ObsidianCommand.parse(bad))
     }
+    @Test fun fullReplyCopyAcceptsOnlyAnExactPositiveMessageId() {
+        assertEquals(ObsidianCommand("copy_reply", messageId = Long.MAX_VALUE),
+            ObsidianCommand.parse("""{"op":"copy_reply","message":"9223372036854775807"}"""))
+        for (raw in listOf(
+            """{"op":"copy_reply","message":13}""",
+            """{"op":"copy_reply","message":"0"}""",
+            """{"op":"copy_reply","message":"9223372036854775808"}""",
+            """{"op":"copy_reply","message":"13","text":"custom"}""",
+            """{"op":"copy_reply"}"""
+        )) assertNull(raw, ObsidianCommand.parse(raw))
+    }
+    @Test fun largeCodeCopyDoesNotTruncateAndOtherCommandsStayBounded() {
+        val fullCode = "\n".repeat(64_000)
+        val code = JSONObject().put("op", "copy").put("text", fullCode)
+        assertEquals(fullCode, ObsidianCommand.parse(code.toString())?.text)
+        assertNull(ObsidianCommand.parse(code.put("text", fullCode + "x").toString()))
+        assertNull(ObsidianCommand.parse(" ".repeat(20_001) + """{"op":"ready"}"""))
+    }
+    @Test fun explicitReasoningIsHiddenWhileOrdinaryAndFencedTextIsPreserved() {
+        val fenced = "```xml\n<think>literal</think>\n```"
+        val visible = "Ответ\n\n$fenced"
+        assertEquals(visible, publicReplyText("<THINK id='private'>секрет\n<analysis>ещё</analysis></THINK>\n$visible"))
+        assertEquals("Ответ", publicReplyText("Ответ\n<reasoning>незавершённый этап"))
+        assertEquals("X", publicReplyText("X<ana", streaming = true))
+        assertEquals("X<ana", publicReplyText("X<ana"))
+        assertEquals("Правило: x < y", publicReplyText("Правило: x < y", streaming = true))
+        assertEquals(fenced, publicReplyText(fenced, streaming = true))
+    }
     @Test fun rejectsArbitraryCommandsAndExtraFields() {
         for (raw in listOf("""{"op":"shell","command":"id"}""", """{"op":"launch","package":"com.example"}""", """{"op":"ready","url":"https://example.com"}""", """{"op":"send","text":"hi","agent":true,"permission":"always"}""")) assertNull(raw, ObsidianCommand.parse(raw))
     }
@@ -54,7 +83,7 @@ class ObsidianCommandTest {
         assertEquals(ObsidianCommand("model_select", model=2), ObsidianCommand.parse("""{"op":"model_select","model":2}"""))
         assertEquals(ObsidianCommand("model_gpu", enabled=true), ObsidianCommand.parse("""{"op":"model_gpu","enabled":true}"""))
         assertEquals(ObsidianCommand("reduce_motion", enabled=false), ObsidianCommand.parse("""{"op":"reduce_motion","enabled":false}"""))
-        for (op in listOf("system_assistant","overlay_permission","accessibility_permission","model_load","model_import","model_catalog","model_cancel","benchmark","benchmark_log","benchmark_share","nano_probe")) {
+        for (op in listOf("system_assistant","overlay_permission","accessibility_permission","model_load","model_import","model_catalog","model_cancel","benchmark","benchmark_log","benchmark_share","nano_probe","phone_mcp_settings")) {
             assertEquals(op, ObsidianCommand.parse("""{"op":"$op"}""")?.op)
             assertNull(ObsidianCommand.parse("""{"op":"$op","package":"com.example"}"""))
         }

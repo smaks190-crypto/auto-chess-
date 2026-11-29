@@ -44,6 +44,7 @@ internal class ChatGptPlanner(context: Context) {
     ): String {
         // The caller supplies only the authorized turns of this ordinary chat.
         val body = responseRequest(model, request.take(2000), effort, previous)
+            .put("instructions", ChatResponsePolicy.PRESENTATION)
         return call("responses", body, cancelled) { readChatResponse(it, cancelled, onPartial) }
     }
 

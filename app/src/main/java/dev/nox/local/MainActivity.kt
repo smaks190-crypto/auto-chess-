@@ -188,6 +188,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun appDialog() = AlertDialog.Builder(this, R.style.NoxDialog)
+    private val phoneMcpSettings by lazy {
+        NoxPhoneMcpSettings(this, ::appDialog) {
+            webStateKey = ""
+            renderWeb()
+        }
+    }
 
     private var historyDrawer: FrameLayout? = null
 
@@ -897,13 +903,19 @@ class MainActivity : ComponentActivity() {
             renderWeb()
             return
         }
-        if (c.op == "copy") {
-            getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("N.O.X", c.text))
-            ack(c.op, true, "Скопировано"); return
+        if (c.op == "copy" || c.op == "copy_reply") {
+            val text = if (c.op == "copy") c.text else if (webPage == "chat") s?.fullReply(c.messageId) else null
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            val copied = if (text != null && clipboard != null) runCatching {
+                clipboard.setPrimaryClip(ClipData.newPlainText("N.O.X", text))
+            }.isSuccess else false
+            ack(c.op, copied, if (copied) "Скопировано" else "Не удалось скопировать ответ")
+            return
         }
         val settingsOps = setOf("search_settings", "system_assistant", "overlay_permission", "accessibility_permission",
             "model_select", "model_gpu", "model_vision", "model_load", "model_import", "model_catalog",
-            "model_cancel", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "reduce_motion", "float_button")
+            "model_cancel", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "reduce_motion", "float_button",
+            "phone_mcp_settings")
         if (c.op.startsWith("chatgpt_")) {
             val allowed = when (c.op) {
                 "chatgpt_choice" -> webPage == "chat"
@@ -915,6 +927,7 @@ class MainActivity : ComponentActivity() {
         }
         if (c.op in settingsOps && webPage != "settings") { ack(c.op, false, "Открой настройки"); return }
         when (c.op) {
+            "phone_mcp_settings" -> { phoneMcpSettings.show(); return }
             "search_settings" -> {
                 if (!DeviceInteraction.unlocked(this)) { ack(c.op, false, "Разблокируй телефон"); return }
                 val field = EditText(this).apply {
@@ -1161,7 +1174,10 @@ class MainActivity : ComponentActivity() {
             .put("dictationSession", dictationId ?: org.json.JSONObject.NULL)
             .put("dictationActive", dictationActive)
             .put("dictationResult", if (dictationId != null && !dictationActive) s?.webDictationResult.orEmpty() else "")
-            .put("elapsedMs", s?.elapsedMs ?: org.json.JSONObject.NULL)
+            .put("elapsedMs", (s?.generationElapsedMs ?: s?.elapsedMs) ?: org.json.JSONObject.NULL)
+            .put("agentRunning", s?.agentRunning == true)
+            .put("agentStep", s?.agentStep.orEmpty())
+            .put("phoneMcpStatus", phoneMcpSettings.status)
             .put("partial", s?.partial.orEmpty())
             .put("chatId", s?.chatId.orEmpty())
             .put("chatTitle", s?.chatTitle.orEmpty())
@@ -1169,6 +1185,7 @@ class MainActivity : ComponentActivity() {
             .put("turns", org.json.JSONArray(s?.turns.orEmpty().map {
                 org.json.JSONObject().put("id", it.id.toString()).put("user", it.user).put("text", it.text).put("state", it.state)
                     .put("kind", if (ConversationContext.isTextReply(it.kind)) "chat" else it.kind)
+                    .apply { it.elapsedMs?.let { duration -> put("elapsedMs", duration) } }
             }))
             .put("events", org.json.JSONArray(s?.agentJournal.orEmpty()))
             .put("tasks", org.json.JSONArray(s?.actionEntries.orEmpty().map {

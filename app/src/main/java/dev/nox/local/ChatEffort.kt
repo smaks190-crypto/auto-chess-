@@ -22,6 +22,7 @@ internal data class MatrixChoice(val model: Int, val effort: ChatEffort) {
 
 /** Independent output and thinking budgets. Classify the current request, not old history. */
 internal object ChatResponsePolicy {
+    const val PRESENTATION = "Соблюдай формат, запрошенный пользователем. Если формат не задан, разделяй длинный ответ короткими заголовками Markdown и абзацами. Готовый код помещай в отдельный блок с тройными обратными кавычками и названием языка. Готовый черновик для копирования можно выделить блоком text. Отдавай готовые части ответа по порядку. Служебные рассуждения не выводи."
     private fun normalize(request: String) = request.trim().lowercase(java.util.Locale.ROOT)
     private val detailed = Regex("(?iu)\\b(подробно|детально|разв[её]рнуто|пошагово|эссе|длинный|длинную|полный анализ)\\b")
     private val short = Regex("(?iu)\\b(кратко|коротко|одним предложением|в одном предложении|без объяснений)\\b")

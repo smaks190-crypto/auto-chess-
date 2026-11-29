@@ -49,10 +49,18 @@ with sync_playwright() as playwright:
     page.locator('#chatMenu summary').click()
     page.locator('#clearChat').click()
     page.wait_for_function("commands.some(command => command.op === 'clear')")
-    page.evaluate("""chatState('1', {turns:[
+    answer_body = (
+        "<think>Скрытое рассуждение</think>\n"
+        "## План\n\nАбзац с **акцентом** и `кодом`.\n\n"
+        "- Пункт один\n- Пункт два\n\n3. Третий\n4. Четвёртый\n\n"
+        "```text\n<think>Литерал</think>\n```\n\n"
+        "```javascript\nconst answer = 42;\n```\n\n"
+        "<img src=x onerror=alert(1)>"
+    )
+    page.evaluate("""answer => chatState('1', {turns:[
       {id:'1', user:true, text:'Короткий вопрос', state:'complete', kind:'chat'},
-      {id:'2', user:false, text:'Короткий ответ', state:'complete', kind:'chat'}
-    ]})""")
+      {id:'2', user:false, text:answer, state:'complete', kind:'chat', elapsedMs:8200}
+    ]})""", answer_body)
     bubble = page.locator('.msg.user')
     bubble.wait_for()
     assert bubble.evaluate('element => element.offsetHeight') < 64
@@ -61,9 +69,28 @@ with sync_playwright() as playwright:
     bubble.get_by_role('button', name='Изменить').wait_for()
     assert page.evaluate('noxBack()')
     bubble.get_by_role('button', name='Изменить').wait_for(state='hidden')
-    page.locator('.msg.bot .msghead summary').click()
-    page.get_by_role('button', name='Копировать').click()
-    page.wait_for_function("commands.some(command => command.op === 'copy' && command.text === 'Короткий ответ')")
+    reply = page.locator('.msg.bot')
+    assert reply.get_by_role('heading', name='План').count() == 1
+    assert reply.locator('ul li').count() == 2 and reply.locator('ol li').count() == 2
+    assert reply.locator('ol li').first.get_attribute('value') == '3'
+    assert reply.locator('strong').text_content() == 'акцентом'
+    assert reply.get_by_text('Скрытое рассуждение').count() == 0
+    assert reply.locator('.reply-time').text_content() == 'За 8,2 с'
+    assert reply.get_by_text('<img src=x onerror=alert(1)>', exact=True).count() == 1
+    assert reply.locator('img').count() == 0
+    assert reply.locator('.msghead summary').count() == 0
+    reply.get_by_role('button', name='Копировать', exact=True).click()
+    page.wait_for_function("commands.some(command => command.op === 'copy_reply' && command.message === '2')")
+    assert reply.locator('.reply-code--prose').get_by_text('Готовый текст').count() == 1
+    assert reply.locator('.syntax-keyword').text_content() == 'const'
+    assert reply.locator('.syntax-number').text_content() == '42'
+    reply.get_by_role('button', name='Копировать блок').first.click()
+    page.wait_for_function("commands.some(command => command.op === 'copy' && command.text === '<think>Литерал</think>')")
+    reply.get_by_role('button', name='Копировать блок').last.click()
+    page.wait_for_function("commands.some(command => command.op === 'copy' && command.text === 'const answer = 42;')")
+    page.locator('#prompt').fill('')
+    reply.get_by_role('button', name='Новый ответ').click()
+    page.wait_for_function("commands.some(command => command.op === 'chat_regenerate' && command.message === '2')")
     assert page.locator('header #modelAccess').count() == 0
     assert page.locator('.composer .controls #modelAccess + #dictationMic').count() == 1
     page.locator('#modelAccess').click()
@@ -75,6 +102,11 @@ with sync_playwright() as playwright:
     page.locator('#chatMenu').wait_for(state='hidden')
     page.locator('#modelAccess').wait_for(state='hidden')
     assert page.locator('#screen-settings select').count() == 0
+    assert page.locator('#phoneMcpStatus').text_content() == 'Не настроено'
+    page.locator('#phoneMcpSettings').click()
+    page.wait_for_function("commands.some(command => command.op === 'phone_mcp_settings' && Object.keys(command).length === 1)")
+    page.evaluate("chatState('1', {phoneMcpStatus:'Проверено на телефоне'})")
+    page.get_by_text('Проверено на телефоне', exact=True).wait_for()
     page.locator('[data-tab=chat]').click()
     page.locator('#modelAccess').click()
     page.locator('#activeModelChoice').select_option('local:1')
@@ -95,11 +127,19 @@ with sync_playwright() as playwright:
     page.wait_for_function("document.querySelector('#prompt').value.includes('Из панели')")
     assert not page.locator('#screen-chat').get_attribute('hidden')
     assert not page.evaluate("commands.some(command => command.op === 'choice' && command.model === 2)")
-    page.evaluate("""chatState('1', {busy:true, generating:true, turns:[
+    page.evaluate("""chatState('1', {busy:true, generating:true, elapsedMs:1400,
+      agentRunning:true, agentStep:'Открываю калькулятор', turns:[
       {id:'1', user:true, text:'Запрос к модели', state:'complete', kind:'chat'}
     ]})""")
     page.locator('#thinking').wait_for()
-    page.evaluate("assistantEvent({type:'partial', chatId:'1', text:'Начало'})")
+    assert page.locator('#thinkingLabel').text_content() == 'Открываю калькулятор'
+    page.locator('#thinkingElapsed').wait_for()
+    page.evaluate("""assistantEvent({type:'partial', chatId:'1', text:'<thi'});
+      assistantEvent({type:'partial', chatId:'1', text:'<think>Скрытое рассуждение'});
+      assistantEvent({type:'ack',op:'test',message:'Проверка потока'})""")
+    page.get_by_text('Проверка потока').wait_for()
+    assert page.locator('.msg.bot').count() == 0
+    page.evaluate("assistantEvent({type:'partial', chatId:'1', text:'<think>Скрытое рассуждение</think>Начало'})")
     partial = page.locator('.msg.bot .msgtext')
     partial.get_by_text('Начало', exact=True).wait_for()
     partial.evaluate("""element => {
@@ -110,14 +150,22 @@ with sync_playwright() as playwright:
       getSelection().addRange(range);
     }""")
     page.evaluate("""() => {
-      assistantEvent({type:'partial', chatId:'1', text:'Начало ответа'});
-      assistantEvent({type:'partial', chatId:'1', text:'Начало'});
+      assistantEvent({type:'partial', chatId:'1', text:'<think>Скрытое рассуждение</think>Начало ответа'});
+      assistantEvent({type:'partial', chatId:'1', text:'<think>Скрытое рассуждение</think>Начало'});
       assistantEvent({type:'partial', chatId:'2', text:'Чужой ответ'});
       assistantEvent({type:'ack', op:'test', message:'Доставка завершена'});
     }""")
     page.get_by_text('Доставка завершена').wait_for()
     assert partial.text_content() == 'Начало ответа'
     assert page.evaluate('getSelection().toString()') == 'Нач'
+    page.evaluate("""chatState('1', {turns:[
+      {id:'1', user:true, text:'Запрос к модели', state:'complete', kind:'chat'},
+      {id:'2', user:false, text:'Начало ответа\\n\\n## Итог', state:'complete', kind:'chat', elapsedMs:2500}
+    ]})""")
+    page.get_by_text('За 2,5 с', exact=True).wait_for()
+    assert page.evaluate('getSelection().toString()') == 'Нач'
+    page.evaluate('getSelection().removeAllRanges()')
+    page.get_by_role('heading', name='Итог', exact=True).wait_for()
     page.evaluate("""() => {
       chatState('1', {turns:[{id:'2', user:false, text:'Ответ прерван', state:'stopped', kind:'chat'}]});
       assistantEvent({type:'partial', chatId:'1', text:'Устаревший'});
