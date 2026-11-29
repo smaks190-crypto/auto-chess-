@@ -42,7 +42,7 @@ internal class ChatGptPlanner(context: Context) {
         block: ((String) -> AgentDecision) -> R
     ): R {
         val model = auth.profile()?.selectedModel?.takeIf(String::isNotBlank)
-            ?: throw ChatGptPlanningUnavailable("Подключи ChatGPT и выбери модель в настройках.")
+            ?: throw ChatGptPlanningUnavailable("Подключи ChatGPT в настройках и выбери модель в чате.")
         return block {
             // AgentCore's local prompt contains private history and raw accessibility text.
             // Build a separate request from the user's current goal and the typed projection.

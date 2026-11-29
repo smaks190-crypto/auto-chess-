@@ -394,7 +394,7 @@ class NoxService : Service() {
     }
     internal var listener: (() -> Unit)? = null
     internal var partialListener: ((String, String) -> Unit)? = null
-    internal var status = "Выбери модель в настройках"
+    internal var status = "Выбери локальную модель в чате"
         private set
     internal var loaded: Loaded? = null
         private set
@@ -1703,7 +1703,7 @@ class NoxService : Service() {
         } else null
         val config = loaded ?: lazyConfig
         if (!canSkipLocalModel && (config == null || (image != null && !config.vision))) {
-            finishRequest(if (config == null) "Локальный файл модели не найден. Выбери модель в настройках." else "Выбранная модель не поддерживает изображения.", speak)
+            finishRequest(if (config == null) "Локальный файл модели не найден. Открой «Модели» в чате." else "Выбранная модель не поддерживает изображения.", speak)
             return
         }
         val prompt = if (RequestRouter.standaloneChat(text)) text else ConversationContext.build(text, context)
