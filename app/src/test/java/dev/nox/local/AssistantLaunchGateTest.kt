@@ -114,4 +114,13 @@ class AssistantLaunchGateTest {
         val t = g.issueDraft(true, true, "черновик")
         assertEquals(AssistantLaunchGate.Handoff("черновик", false), g.consumeHandoff(t, true, true))
     }
+    @Test fun openChatWithoutDraftRequiresActiveUnlockedAssistantAndIsSingleUse() {
+        val g = Fixture().gate
+        assertNull(g.issueOpenChat(false, true))
+        assertNull(g.issueOpenChat(true, false))
+        val ticket = g.issueOpenChat(true, true)
+        assertNull(g.consumeHandoff("forged", true, true))
+        assertEquals(AssistantLaunchGate.Handoff("", false), g.consumeHandoff(ticket, true, true))
+        assertNull(g.consumeHandoff(ticket, true, true))
+    }
 }

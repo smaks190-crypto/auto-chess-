@@ -339,6 +339,7 @@ class MainActivity : ComponentActivity() {
             val s = (binder as? NoxService.LocalBinder)?.service ?: return
             service = s
             s.listener = { render() }
+            s.partialListener = ::renderPartial
             s.syncOverlay()
             val loaded = s.loaded
             if (loaded != null) {
@@ -934,6 +935,17 @@ class MainActivity : ComponentActivity() {
         render()
     }
 
+    private fun renderPartial(chatId: String, text: String) {
+        if (!isVisible || !::obsidian.isInitialized || !obsidian.ready) return
+        if (advanced) {
+            render()
+            return
+        }
+        if (webPage == "chat") {
+            obsidian.send(org.json.JSONObject().put("type", "partial").put("chatId", chatId).put("text", text))
+        }
+    }
+
     private fun renderWeb() {
         if (!::obsidian.isInitialized || !obsidian.ready || advanced) return
         val s = service
@@ -1288,8 +1300,8 @@ class MainActivity : ComponentActivity() {
             DeviceInteraction.unlocked(this)) ?: return
         closeHistoryDrawer()
         pendingAssistantCommand = null
+        pendingAssistantShowChat = true
         if (handoff.execute) {
-            pendingAssistantShowChat = true
             closeWebDictation()
             pendingAssistantCommand = handoff.text to (android.os.SystemClock.elapsedRealtime() + 120_000L)
             if (service?.busy == true && service?.loaded == null)
@@ -1297,7 +1309,7 @@ class MainActivity : ComponentActivity() {
             perceptionUi.removeCallbacks(assistantCommandExpiry)
             perceptionUi.postDelayed(assistantCommandExpiry, 120_000L)
         } else {
-            pendingAssistantDraft = handoff.text
+            pendingAssistantDraft = handoff.text.takeIf { it.isNotBlank() }
         }
         if (advanced) closeAdvanced()
         render()
@@ -1429,6 +1441,7 @@ class MainActivity : ComponentActivity() {
         syncTelemetry()
         if (webVoiceOpen && !advanced) { perceptionUi.removeCallbacks(voiceRefresh); perceptionUi.post(voiceRefresh) }
         service?.listener = { render() }
+        service?.partialListener = ::renderPartial
         service?.syncOverlay()
         render()
         consumeAssistantVoice()
@@ -1447,6 +1460,7 @@ class MainActivity : ComponentActivity() {
         // A delayed handoff must not activate the microphone on a later unrelated visit.
         intent?.removeExtra(AssistantHandoff.EXTRA_TICKET)
         service?.listener = null
+        service?.partialListener = null
         super.onPause()
     }
     override fun onDestroy() {
@@ -1460,6 +1474,7 @@ class MainActivity : ComponentActivity() {
         perceptionUi.removeCallbacks(assistantCommandExpiry)
         if (::obsidian.isInitialized) obsidian.destroy()
         service?.listener = null
+        service?.partialListener = null
         if (bound) unbindService(connection)
         service = null
         super.onDestroy()

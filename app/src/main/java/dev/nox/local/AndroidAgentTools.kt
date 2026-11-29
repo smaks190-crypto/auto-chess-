@@ -468,11 +468,13 @@ internal class AndroidAgentTools(
                         Thread.currentThread().interrupt()
                         throw AgentDenied("Ожидание изменения экрана прервано.")
                     }
-                    if (next != marker) eventWakes++ else fallbackWakes++
+                    if (next != marker) {
+                        eventWakes++
+                        // Rate limit unsuccessful reads under event storms.
+                        if (remaining() > 0L) waitForRead(25L)
+                    } else fallbackWakes++
                     marker = next
                 }
-                // Rate limit unsuccessful reads under event storms, not actions.
-                if (remaining() > 0L && changeSignal != null) waitForRead(25L)
             }
             Log.i("NoxCapture", "settle_event wakes=$eventWakes fallback=$fallbackWakes reads=$reads verified=" + (screen != null))
             checkActive()
@@ -860,25 +862,37 @@ internal class AndroidAgentTools(
                     ?: error("У приложения «" + label + "» нет запускаемого экрана")
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (!canLaunchDirectly()) return offerLaunch(action.arg, label, launch)
+                // A launch changes windows. Target-app events can wake the worker,
+                // but the freshly read screen must still confirm the package.
+                val changeSignal = NoxNavigationService.uiChanges.begin(action.arg, null)
+                var changeMarker = 0L
                 try {
-                    // Starting activities needs no Accessibility permission when our activity is
-                    // visible, or our visible overlay qualifies for Android's BAL exemption.
-                    ui { context.startActivity(launch) }
-                } catch (e: SecurityException) {
-                    // Android may deny a start from the foreground service even with its overlay.
-                    return offerLaunch(action.arg, label, launch)
-                } catch (e: android.content.ActivityNotFoundException) {
-                    return ToolOutcome.Failed("ERROR[APP_NOT_FOUND] Не удалось найти экран запуска для «" + label + "».")
+                    try {
+                        // Starting activities needs no Accessibility permission when our activity is
+                        // visible, or our visible overlay qualifies for Android's BAL exemption.
+                        ui {
+                            changeMarker = changeSignal?.mark() ?: 0L
+                            context.startActivity(launch)
+                        }
+                    } catch (e: SecurityException) {
+                        // Android may deny a start from the foreground service even with its overlay.
+                        return offerLaunch(action.arg, label, launch)
+                    } catch (e: android.content.ActivityNotFoundException) {
+                        return ToolOutcome.Failed("ERROR[APP_NOT_FOUND] Не удалось найти экран запуска для «" + label + "».")
+                    }
+                    val outcome = describeAfter("Запуск подтверждён: " + action.arg,
+                        changeSignal = changeSignal, changeMarker = changeMarker,
+                        expectedPackage = action.arg) { it.pkg == action.arg }
+                    if (outcome is ToolOutcome.Ok) {
+                        expectedLaunch = null
+                        return outcome
+                    }
+                    // A failed observation is not permission to repeat startActivity.
+                    return ToolOutcome.LaunchRecheck(
+                        "Android получил запрос на запуск «" + label + "», но экран ещё не подтвердил переход.")
+                } finally {
+                    if (changeSignal != null) NoxNavigationService.uiChanges.end(changeSignal)
                 }
-                val outcome = describeAfter("Запуск подтверждён: " + action.arg,
-                    expectedPackage = action.arg) { it.pkg == action.arg }
-                if (outcome is ToolOutcome.Ok) {
-                    expectedLaunch = null
-                    return outcome
-                }
-                // A failed observation is not permission to repeat startActivity.
-                return ToolOutcome.LaunchRecheck(
-                    "Android получил запрос на запуск «" + label + "», но экран ещё не подтвердил переход.")
             }
             "observe" -> ToolOutcome.Ok(observe(), snapshot?.pkg)
             "click", "type" -> actOnNode(action)

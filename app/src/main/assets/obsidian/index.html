@@ -354,6 +354,23 @@ function addMsg(role,t,state='complete',id='',kind='other'){const d=document.cre
 }
 let renderedChatId='',renderedTurns=[];
 const drafts=new Map();
+function renderPartial(value,nearBottom){
+ if(!value){
+   if(partialNode){partialNode.remove();partialNode=null}
+   return;
+ }
+ if(!partialNode)partialNode=addMsg('bot',value);
+ else{
+   const body=partialNode.querySelector('.msgtext');
+   const node=body.firstChild;
+   if(node?.data===value)return;
+   // Streaming adds text to the existing node so a selection can stay anchored.
+   if(node?.nodeType===Node.TEXT_NODE&&value.startsWith(node.data))node.appendData(value.slice(node.length));
+   else text(body,value);
+ }
+ $('welcome').hidden=true;
+ if(nearBottom)scrollChat();
+}
 function restoreChatDraft(nextId){
  if(nextId===renderedChatId)return;
  const field=$('prompt');
@@ -384,8 +401,7 @@ function renderChat(st){
    if(loadedOlder)feed.scrollTop=oldTop+feed.scrollHeight-oldHeight;
    else if(!sameChat||nearBottom||(samePrefix&&turns.length>0&&turns[turns.length-1].user))scrollChat();
  }
- if(partial){if(!partialNode)partialNode=addMsg('bot',partial);else text(partialNode.querySelector('.msgtext'),partial);if(nearBottom)scrollChat()}
- else if(partialNode){partialNode.remove();partialNode=null}
+ renderPartial(partial,nearBottom);
  updatePageTitle();
  $('chatOlder').hidden=!(st.chatCount>turns.length);$('chatOlder').disabled=!!st.busy;
  $('newChat').disabled=$('clearChat').disabled=$('historyAccess').disabled=!!st.busy;
@@ -666,6 +682,15 @@ function receive(st){
  }
  if(st.type==='level'){lastVoiceLevel=st.value||0;if(voiceOpen)drawVoice(false);return}
  if(st.type==='metrics'){renderMetrics(st);return}
+ if(st.type==='partial'){
+   if(nativeState?.generating&&st.chatId===renderedChatId&&typeof st.text==='string'&&st.text){
+     const previous=partialNode?.querySelector('.msgtext').textContent||'';
+     if(!st.text.startsWith(previous))return;
+     const feed=$('feed');
+     renderPartial(st.text,feed.scrollHeight-feed.clientHeight-feed.scrollTop<100);
+   }
+   return;
+ }
  if(st.type!=='state')return;
  nativeState=st;S.busy=!!st.busy;S.vision=!!st.vision;committed={model:st.modelIndex,effort:st.effort};
  if($('effortSheet').hidden&&!choicePending)restoreChoice();

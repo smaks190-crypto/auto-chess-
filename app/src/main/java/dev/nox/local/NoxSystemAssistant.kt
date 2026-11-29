@@ -49,8 +49,11 @@ internal object AssistantHandoff {
     fun issueDraft(context: Context, text: String, execute: Boolean = false): String? {
         val isActive = active(context)
         val unlocked = DeviceInteraction.unlocked(context)
-        val ticket = (if (execute) gate.issueCommand(isActive, unlocked, text)
-            else gate.issueDraft(isActive, unlocked, text)) ?: return null
+        val ticket = when {
+            execute -> gate.issueCommand(isActive, unlocked, text)
+            text.isBlank() -> gate.issueOpenChat(isActive, unlocked)
+            else -> gate.issueDraft(isActive, unlocked, text)
+        } ?: return null
         Handler(Looper.getMainLooper()).postDelayed({ gate.expire(ticket) }, 5000L)
         return ticket
     }
@@ -611,11 +614,10 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
         if (!allowed() || restricted || session != null || !DeviceInteraction.unlocked(ctx)) { refresh(); return }
         autoStartDeadline = 0L
         val text = if (submit) draft.trim() else input?.text?.toString()?.trim().orEmpty()
-        val ticket = if (text.isNotEmpty()) AssistantHandoff.issueDraft(ctx, text, execute) ?: return else null
-        if (ticket == null) AssistantHandoff.revoke()
+        val ticket = AssistantHandoff.issueDraft(ctx, text, execute) ?: return
         val intent = Intent(ctx, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        if (ticket != null) intent.putExtra(AssistantHandoff.EXTRA_TICKET, ticket)
+        intent.putExtra(AssistantHandoff.EXTRA_TICKET, ticket)
         try { ctx.startActivity(intent); hide() }
         catch (_: RuntimeException) {
             AssistantHandoff.revoke()

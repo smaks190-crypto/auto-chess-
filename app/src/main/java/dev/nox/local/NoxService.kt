@@ -385,6 +385,7 @@ class NoxService : Service() {
         publish()
     }
     internal var listener: (() -> Unit)? = null
+    internal var partialListener: ((String, String) -> Unit)? = null
     internal var status = "Выбери модель в настройках"
         private set
     internal var loaded: Loaded? = null
@@ -538,7 +539,7 @@ class NoxService : Service() {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastUpdate >= 80) {
                     lastUpdate = now
-                    main.post { if (!destroyed && generating && !generationCancelled) { partial = chunk; publish() } }
+                    main.post { updatePartial(chunk) }
                 }
             }
             if (stop()) throw java.util.concurrent.CancellationException("Ответ прерван")
@@ -1108,6 +1109,13 @@ class NoxService : Service() {
             throw AgentDenied("Панель остановки недоступна. Действие не выполнено.")
     }
 
+    private fun updatePartial(text: String) {
+        if (destroyed || !generating || generationCancelled) return
+        if (partial == text) return
+        partial = text
+        partialListener?.invoke(chatId, text)
+    }
+
     private fun publish() {
         if (destroyed) return
         syncOverlay()
@@ -1551,9 +1559,11 @@ class NoxService : Service() {
                     throw e
                 }
             }
+            val routeStart = SystemClock.elapsedRealtime()
             val mode = if (screenRequest) RequestMode.CHAT else if (deterministic || (forceAgent && image == null)) RequestMode.AGENT else RequestRouter.route(text, image != null) { classificationPrompt ->
                 model.classifyRequest(classificationPrompt, stop)
             }
+            android.util.Log.i("NoxLatency", "route=$mode elapsedMs=" + (SystemClock.elapsedRealtime() - routeStart))
             val response = if (stop()) "Задача отменена." else if (screenRequest) {
                 val file = File.createTempFile("screen-question-", ".jpg", cacheDir)
                 try {
@@ -1568,7 +1578,7 @@ class NoxService : Service() {
                 "Задача отменена."
             } else if (mode == RequestMode.AGENT) {
                 val inferredSearch = if (!deterministic && image == null && unlocked() &&
-                    !originalGoal.searchNavigation && !originalGoal.telegramDraftGoal &&
+                    !originalGoal.arithmetic && !originalGoal.searchNavigation && !originalGoal.telegramDraftGoal &&
                     !originalGoal.telegramOpenWrite) model.interpretSearch(text, stop) else null
                 val goal = inferredSearch?.let { GoalState(text, it) } ?: originalGoal
                 main.post {
@@ -1626,7 +1636,7 @@ class NoxService : Service() {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastUpdate >= 80) {
                     lastUpdate = now
-                    main.post { if (!destroyed && generating && !generationCancelled) { partial = chunk; publish() } }
+                    main.post { updatePartial(chunk) }
                 }
             }
                 if (image == null && !stop() && result.isNotBlank()) replyKind = "chat"

@@ -90,5 +90,38 @@ with sync_playwright() as playwright:
     page.wait_for_function("document.querySelector('#prompt').value.includes('Из панели')")
     assert not page.locator('#screen-chat').get_attribute('hidden')
     assert not page.evaluate("commands.some(command => command.op === 'choice' && command.model === 1)")
+    page.evaluate("""chatState('1', {busy:true, generating:true, turns:[
+      {id:'1', user:true, text:'Запрос к модели', state:'complete', kind:'chat'}
+    ]})""")
+    page.locator('#thinking').wait_for()
+    page.evaluate("assistantEvent({type:'partial', chatId:'1', text:'Начало'})")
+    partial = page.locator('.msg.bot .msgtext')
+    partial.get_by_text('Начало', exact=True).wait_for()
+    partial.evaluate("""element => {
+      const range = new Range();
+      range.setStart(element.firstChild, 0);
+      range.setEnd(element.firstChild, 3);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    }""")
+    page.evaluate("""() => {
+      assistantEvent({type:'partial', chatId:'1', text:'Начало ответа'});
+      assistantEvent({type:'partial', chatId:'1', text:'Начало'});
+      assistantEvent({type:'partial', chatId:'2', text:'Чужой ответ'});
+      assistantEvent({type:'ack', op:'test', message:'Доставка завершена'});
+    }""")
+    page.get_by_text('Доставка завершена').wait_for()
+    assert partial.text_content() == 'Начало ответа'
+    assert page.evaluate('getSelection().toString()') == 'Нач'
+    page.evaluate("""() => {
+      chatState('1', {turns:[{id:'2', user:false, text:'Ответ прерван', state:'stopped', kind:'chat'}]});
+      assistantEvent({type:'partial', chatId:'1', text:'Устаревший'});
+      chatState('2', {busy:true, generating:true});
+      assistantEvent({type:'partial', chatId:'1', text:'Из предыдущего запроса'});
+      assistantEvent({type:'partial', chatId:'2', text:'В новом чате'});
+    }""")
+    page.get_by_text('В новом чате', exact=True).wait_for()
+    assert partial.count() == 1
+    assert page.locator('#prompt').input_value() == 'Другой'
     assert not errors, errors
     print('WebView regression passed')

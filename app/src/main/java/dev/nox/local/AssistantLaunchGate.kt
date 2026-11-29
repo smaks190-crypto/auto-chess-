@@ -36,6 +36,12 @@ internal class AssistantLaunchGate(
         return token
     }
 
+    @Synchronized fun issueOpenChat(activeAssistant: Boolean, unlocked: Boolean): String? {
+        val token = issue(activeAssistant, unlocked) ?: return null
+        pendingDraft = Handoff("", false)
+        return token
+    }
+
     @Synchronized fun issueCommand(activeAssistant: Boolean, unlocked: Boolean, text: String): String? {
         if (text.isBlank() || text.length > 2000) { revoke(); return null }
         val token = issue(activeAssistant, unlocked) ?: return null
