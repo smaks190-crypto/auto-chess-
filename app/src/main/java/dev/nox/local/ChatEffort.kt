@@ -36,13 +36,13 @@ internal object ChatResponsePolicy {
     fun directTextRequest(request: String): Boolean {
         val text = normalize(request)
         // Do not bypass the normal classifier if a separate device action is requested.
-        val action = Regex("(?iu)\\b(отправь|отправьте|открой|откройте|запусти|нажми|вставь|введи|опубликуй|удали|поставь|установи|заблокируй|отмени|выключи|включи|прокрути|перейди|open|launch|send|click|tap|type|scroll|paste|delete|install|publish|schedule|turn on|turn off)\\b")
-        val deviceContext = Regex("(?iu)\\b(telegram|телеграм\\p{L}*|whatsapp|ватсап\\p{L}*|вконтакте|на экране|в чате|в приложении|на телефоне|из почты|on (?:my |the )?screen|in (?:my |the )?app|on (?:my |the )?phone|from (?:my )?(?:mail|inbox))\\b")
-        val ambiguousMessage = Regex("(?iu)^напиши\\s+(?:сообщение|ответ|письмо)\\b")
-        val explicitText = Regex("(?iu)^(перефразируй|перепиши|переведи|исправь (?:текст|ошибки)|напиши (?:короткое |краткое |вежливое )?(?:стихотворение|текст)|напиши (?:короткое |краткое |вежливое )письмо|объясни|explain (?:the|how|why|what)|что такое|как работает|как открыть)\\b")
+        val action = Regex("(?iu)(?<![\\p{L}\\p{N}_])(отправь|отправьте|открой|откройте|запусти|нажми|вставь|введи|опубликуй|удали|поставь|установи|заблокируй|отмени|выключи|включи|прокрути|перейди|open|launch|send|click|tap|type|scroll|paste|delete|install|publish|schedule|turn on|turn off)(?![\\p{L}\\p{N}_])")
+        val deviceContext = Regex("(?iu)(?<![\\p{L}\\p{N}_])(telegram|телеграм\\p{L}*|whatsapp|ватсап\\p{L}*|вконтакте|на экране|в чате|в приложении|на телефоне|из почты|on (?:my |the )?screen|in (?:my |the )?app|on (?:my |the )?phone|from (?:my )?(?:mail|inbox))(?![\\p{L}\\p{N}_])")
+        val ambiguousMessage = Regex("(?iu)^напиши\\s+(?:сообщение|ответ|письмо)(?![\\p{L}\\p{N}_])")
+        val explicitText = Regex("(?iu)^(перефразируй|перепиши|переведи|исправь (?:текст|ошибки)|напиши (?:короткое |краткое |вежливое )?(?:стихотворение|текст)|напиши (?:короткое |краткое |вежливое )письмо|объясни|explain (?:the|how|why|what)|что такое|как работает|как открыть)(?![\\p{L}\\p{N}_])")
         // A how-to question is not an instruction to open the application.
         if (Regex("(?iu)^как открыть\\s+[^,;]+$").matches(text) &&
-            !Regex("(?iu)\\b(и|затем|потом)\\b").containsMatchIn(text)) return true
+            !Regex("(?iu)(?<![\\p{L}\\p{N}_])(и|затем|потом)(?![\\p{L}\\p{N}_])").containsMatchIn(text)) return true
         return !action.containsMatchIn(text) && !deviceContext.containsMatchIn(text) &&
             !ambiguousMessage.containsMatchIn(text) && explicitText.containsMatchIn(text)
     }

@@ -24,7 +24,7 @@ internal object RequestRouter {
         if (Regex("^(открой|запусти|нажми|прокрути|найди чат|прочитай экран)\\s+.+$").matches(text) ||
             text == "прочитай экран") return RequestMode.AGENT
         if (Regex("^(?:найди|поищи|посмотри|сравни)\\s+.+$").matches(text) &&
-            Regex("(^|\\s)(?:на|в) авито(?:\\b|$)").containsMatchIn(text)) return RequestMode.AGENT
+            Regex("(^|\\s)(?:на|в) авито(?=\\s|[,.!?]|$)").containsMatchIn(text)) return RequestMode.AGENT
         if (ChatResponsePolicy.directTextRequest(text)) return RequestMode.CHAT
         val prompt = """Классифицируй только текущую просьбу. Верни ровно CHAT или AGENT.
             |CHAT — разговор, вопрос, объяснение, вычисление, написание текста без действий на телефоне.

@@ -701,7 +701,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun migrateChatSelection() {
-        if (prefs.getBoolean("unified_chat_selection", false)) return
+        if (prefs.getBoolean("unified_chat_selection", false) || !DeviceInteraction.unlocked(this)) return
         val wasChat = ChatMode.fromPreference(prefs.getString(ChatMode.PREF, null),
             prefs.getBoolean(ChatMode.WORK.cloudActiveKey, false)) == ChatMode.CHAT
         val editor = prefs.edit().putBoolean("unified_chat_selection", true)
@@ -1652,6 +1652,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isVisible = true
+        if (!prefs.getBoolean("unified_chat_selection", false)) {
+            migrateChatSelection()
+            effort = localEffort(ChatMode.WORK)
+        }
         foregroundActivity = java.lang.ref.WeakReference(this)
         syncTelemetry()
         if (webVoiceOpen && !advanced) { perceptionUi.removeCallbacks(voiceRefresh); perceptionUi.post(voiceRefresh) }
