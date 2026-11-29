@@ -153,6 +153,7 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
     private val screenContext = AssistantScreenContext(SystemClock::elapsedRealtime, Bitmap::recycle)
     private var screenTarget: ScreenTarget? = null
     private var prepared = false
+    private var screenConsumed = false
     @Volatile private var screenOpen = false
     @Volatile private var screenDeadline = 0L
     private var screenStatus = "callback_missing"
@@ -477,7 +478,7 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
     }
 
     override fun onHandleAssist(state: AssistState) {
-        if (!screenAllowed()) return
+        if (screenConsumed || !screenAllowed()) return
         val target = runCatching { assistantScreenTarget(state) }.getOrNull()
         if (target == null || screenTarget != null) {
             clearScreen("target_rejected")
@@ -488,7 +489,7 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
     }
 
     override fun onHandleScreenshot(screenshot: Bitmap?) {
-        if (!screenAllowed()) {
+        if (screenConsumed || !screenAllowed()) {
             screenshot?.recycle()
             return
         }
@@ -554,7 +555,12 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
                 if (image == null || target == null) {
                     android.util.Log.i("NoxVision", "route=screen assist=$screenStatus")
                     claimed.complete(null)
-                } else if (!claimed.complete(ScreenFrame(image, target))) image.recycle()
+                } else {
+                    screenConsumed = true
+                    screenTarget = null
+                    screenStatus = "consumed"
+                    if (!claimed.complete(ScreenFrame(image, target))) image.recycle()
+                }
             }) return false
         val frame = try {
             claimed.get(1000, TimeUnit.MILLISECONDS)
@@ -575,7 +581,9 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
                 val scaled = if (ratio == 1.0) crop else Bitmap.createScaledBitmap(crop,
                     (crop.width * ratio).toInt().coerceAtLeast(1), (crop.height * ratio).toInt().coerceAtLeast(1), true)
                 try {
-                    return screenAllowed() && file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                    return screenAllowed() &&
+                        file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) } &&
+                        file.length() in 1L..2_000_000L && screenAllowed()
                 } finally { if (scaled !== crop) scaled.recycle() }
             } finally { if (crop !== image) crop.recycle() }
         } finally {
