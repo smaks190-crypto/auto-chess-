@@ -191,7 +191,7 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
         panel = surface
         val content = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(10), dp(10))
+            setPadding(dp(12), dp(6), dp(8), dp(4))
         }
         status = TextView(ctx).apply {
             textSize = 11f
@@ -221,9 +221,9 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
             textSize = 16f
             background = null
             setPadding(dp(2), dp(4), dp(2), dp(4))
-            minHeight = dp(44)
+            minHeight = dp(48)
             maxLines = 3
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             filters = arrayOf(InputFilter.LengthFilter(2000))
             addTextChangedListener(object : TextWatcher {
@@ -234,14 +234,14 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
                 }
                 override fun afterTextChanged(s: Editable?) = Unit
             })
-        }.also { content.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+        }
         val controls = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         chat = control(R.drawable.ic_nox_chat, "Открыть чат") { launch(false) }
             .also { controls.addView(it, LinearLayout.LayoutParams(dp(48), dp(48))) }
-        controls.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+        controls.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         talk = control(R.drawable.ic_nox_mic, "Начать диктовку") { toggleRecording() }
             .also { controls.addView(it, LinearLayout.LayoutParams(dp(48), dp(48))) }
         send = control(R.drawable.ic_nox_send, "Отправить команду") {
@@ -254,7 +254,7 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
         wave = AssistantWave(ctx).also {
             it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             it.visibility = View.GONE
-            content.addView(it, LinearLayout.LayoutParams(-1, dp(42)))
+            content.addView(it, LinearLayout.LayoutParams(-1, dp(14)))
         }
         surface.addView(content, FrameLayout.LayoutParams(-1, -2))
         val params = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
@@ -638,7 +638,7 @@ private class AssistantWave(context: Context) : View(context) {
             for (j in 0..count) {
                 paint.color = colors[i * (colors.size - 1) / (cols - 1)]
                 paint.alpha = ((.24f + .76f * smooth) * (1f - j * .04f) * 255).toInt().coerceIn(0, 255)
-                canvas.drawCircle(x, height - (j * 3.4f + 2.6f) * density, 1.05f * density, paint)
+                canvas.drawCircle(x, height - (j + 1f) * height / 13f, 1.05f * density, paint)
             }
         }
         val age = (now - pulseAt) / 1000f
@@ -647,7 +647,7 @@ private class AssistantWave(context: Context) : View(context) {
                 paint.color = colors[(i * 11) % colors.size]
                 paint.alpha = ((1f - age / .7f) * 175).toInt()
                 canvas.drawCircle(width * (.22f + i * .033f) + sin(i + t).toFloat() * 7f * density,
-                    height - age * 28f * density, .9f * density, paint)
+                    height * (1f - age), .9f * density, paint)
             }
         }
         if (animated) postInvalidateOnAnimation()
