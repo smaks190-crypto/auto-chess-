@@ -3,7 +3,7 @@ package dev.nox.local
 import org.json.JSONObject
 
 /** Validate the complete message, not coercing JSON types. */
-internal data class ObsidianCommand(val op: String, val text: String = "", val model: Int = -1, val effort: Int = -1, val agent: Boolean = false, val enabled: Boolean = false, val voice: Boolean = false, val messageId: Long = 0L) {
+internal data class ObsidianCommand(val op: String, val text: String = "", val model: Int = -1, val effort: Int = -1, val agent: Boolean = false, val enabled: Boolean = false, val voice: Boolean = false, val messageId: Long = 0L, val cloudEffort: String = "auto") {
     companion object {
         private val plain = setOf("ready", "cancel", "clear", "new_chat", "chat_history", "chat_older", "toggle_vision", "background", "bluetooth", "grants", "system_assistant", "search_settings", "overlay_permission", "accessibility_permission", "model_load", "model_import", "model_catalog", "model_cancel", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "pick_image", "perception", "analyze", "remove_image", "review", "voice_open", "voice_close", "voice_start", "voice_stop", "chatgpt_sign_in", "chatgpt_disconnect", "chatgpt_models", "chatgpt_probe")
         private val pages = setOf("chat", "actions", "settings")
@@ -47,10 +47,12 @@ internal data class ObsidianCommand(val op: String, val text: String = "", val m
                         val enabled = obj.opt("enabled") as? Boolean ?: return null
                         ObsidianCommand(op, enabled = enabled)
                     }
-                    op == "chatgpt_model" && keys == setOf("op", "model") -> {
+                    op == "chatgpt_choice" && keys == setOf("op", "model", "effort") -> {
                         val slug = obj.opt("model") as? String ?: return null
-                        if (!slug.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,95}"))) null
-                        else ObsidianCommand(op, text = slug)
+                        val effort = obj.opt("effort") as? String ?: return null
+                        if (!slug.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,95}")) ||
+                            effort !in setOf("auto", "none", "minimal", "low", "medium", "high", "xhigh", "max")) null
+                        else ObsidianCommand(op, text = slug, cloudEffort = effort)
                     }
                     op == "copy" && keys == setOf("op", "text") -> {
                         val t = obj.opt("text") as? String ?: return null

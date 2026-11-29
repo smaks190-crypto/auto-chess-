@@ -609,7 +609,10 @@ class NoxService : Service() {
     }
     /** Editing/regeneration never enters the device or native-tool router. */
     internal fun branchReply(expectedChat: String, selectedId: Long, replacement: String?, effort: ChatEffort): Boolean {
-        if (!historyReady || busy || destroyed || !unlocked() || chatId != expectedChat || loaded == null) return false
+        if (!historyReady || busy || destroyed || !unlocked() || chatId != expectedChat) return false
+        val useCloud = cloudChatSelected()
+        val cloud = if (useCloud) selectedCloudModel() ?: return false else null
+        if (!useCloud && loaded == null) return false
         if (attachedImage != null || history.none { it.id == selectedId }) return false
         if (listening) stopListening()
         if (activeSpeech != null || speaking) stopSpeech()
@@ -643,15 +646,19 @@ class NoxService : Service() {
             val deadline = started + 240_000L
             val stop = { destroyed || generationCancelled || !unlocked() || SystemClock.elapsedRealtime() >= deadline }
             var lastUpdate = 0L
-            val answer = model.chat(prompt, null, budget > 0, stop, thinkingBudget = budget, request = request) { chunk ->
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastUpdate >= 80) {
-                    lastUpdate = now
-                    main.post { updatePartial(chunk) }
+            val answer = if (cloud != null) {
+                generateCloudChat(request, cloud, stop)
+            } else {
+                model.chat(prompt, null, budget > 0, stop, thinkingBudget = budget, request = request) { chunk ->
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastUpdate >= 80) {
+                        lastUpdate = now
+                        main.post { updatePartial(chunk) }
+                    }
                 }
             }
             if (stop()) throw java.util.concurrent.CancellationException("Ответ прерван")
-            val stats = model.chatStats()
+            val stats = if (cloud == null) model.chatStats() else null
             main.post {
                 if (!destroyed && !generationCancelled) { elapsedMs = SystemClock.elapsedRealtime() - started; decodeStats = stats }
             }
@@ -1278,8 +1285,9 @@ class NoxService : Service() {
                         // A cancelled/failed response is retained but never reused as verified context.
                         pendingHistoryResponse = false
                         val interrupted = wasCancelled || result.isSuccess
+                        val cloudError = (result.exceptionOrNull() as? ChatGptPlanningUnavailable)?.message
                         appendHistory(Turn(false, unfinished.ifBlank {
-                            if (interrupted) "Ответ прерван." else "Не удалось получить ответ."
+                            if (interrupted) "Ответ прерван." else cloudError ?: "Не удалось получить ответ."
                         }, state = if (interrupted) "stopped" else "error"))
                         partial = ""
                     }
@@ -1548,10 +1556,30 @@ class NoxService : Service() {
         return id
     }
 
-    private fun chatGptAgentEnabled() = getSharedPreferences("nox_ui", MODE_PRIVATE).getBoolean("chatgpt_agent", false)
+    private val uiPrefs by lazy { getSharedPreferences("nox_ui", MODE_PRIVATE) }
+    private fun chatGptAgentEnabled() = uiPrefs.getBoolean("chatgpt_agent", false)
+    internal fun cloudChatSelected() = uiPrefs.getBoolean("active_chatgpt", false)
+
+    private data class CloudModel(val slug: String, val effort: String)
+
+    private fun selectedCloudModel(): CloudModel? = ChatGptAuth.get(this).profile()?.selectedModel
+        ?.takeIf(String::isNotBlank)?.let { slug ->
+            CloudModel(slug, uiPrefs.getString("chatgpt_effort_$slug", "auto") ?: "auto")
+        }
+
+    private fun generateCloudChat(request: String, cloud: CloudModel, stop: () -> Boolean): String {
+        var lastUpdate = 0L
+        return ChatGptPlanner(applicationContext).chat(request, cloud.slug, cloud.effort, stop) { partial ->
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastUpdate >= 80L) {
+                lastUpdate = now
+                main.post { updatePartial(partial) }
+            }
+        }
+    }
 
     internal fun canPlanWithChatGpt(command: String): Boolean =
-        chatGptAgentEnabled() &&
+        cloudChatSelected() && chatGptAgentEnabled() &&
             (GoalState(command).exactArithmetic || RequestRouter.route(command, false) { "" } == RequestMode.AGENT)
 
     private fun waitForPlannerNetwork(stop: () -> Boolean) {
@@ -1663,6 +1691,11 @@ class NoxService : Service() {
         }
         val screenPrompt = AssistantVoiceCommand.screenAnalysisPrompt(text)
         val screenRequest = screenPrompt != null
+        val useCloud = resumedCloud ?: cloudChatSelected()
+        if (useCloud && (screenRequest || image != null)) {
+            finishRequest("Для работы с изображением или экраном выбери локальную модель в чате.", speak)
+            return
+        }
         val captureEpoch = LivePerception.epoch
         val screenFrame = if (screenRequest && unlocked() && LivePerception.active)
             LivePerception.buffer.snapshot(SystemClock.elapsedRealtime()).frame else null
@@ -1682,16 +1715,24 @@ class NoxService : Service() {
         }
         val originalGoal = GoalState(text)
         val deterministic = !screenRequest && image == null && originalGoal.requiresNoModel
-        val preferCloud = !screenRequest && image == null && !deterministic &&
-            (resumedCloud ?: chatGptAgentEnabled())
+        val preferCloud = useCloud && !screenRequest && image == null && !deterministic
         val explicitAgent = !screenRequest && image == null &&
             (forceAgent || (preferCloud && originalGoal.exactArithmetic) ||
                 RequestRouter.route(text, false) { "" } == RequestMode.AGENT)
+        if (preferCloud && explicitAgent && !chatGptAgentEnabled()) {
+            finishRequest("Включи «GPT для поручений» в настройках Нокса, чтобы GPT мог планировать действия.", speak)
+            return
+        }
+        val cloud = if (preferCloud) selectedCloudModel() else null
+        if (preferCloud && cloud == null) {
+            finishRequest("Подключи ChatGPT и выбери доступную модель в чате.", speak)
+            return
+        }
         if ((deterministic || explicitAgent) && !openAction(preferCloud)) {
             finishRequest("Не удалось сохранить задачу. Действия не начаты.", speak)
             return
         }
-        val canSkipLocalModel = deterministic || (preferCloud && explicitAgent)
+        val canSkipLocalModel = deterministic || cloud != null
         // Load only an existing selected local file. No implicit downloads/imports.
         val lazyConfig = if (!canSkipLocalModel && loaded == null) {
             val prefs = getSharedPreferences("nox_ui", MODE_PRIVATE)
@@ -1725,7 +1766,7 @@ class NoxService : Service() {
             val start = SystemClock.elapsedRealtime()
             val deadline = SystemClock.elapsedRealtime() + 240_000L
             val stop = { destroyed || generationCancelled || SystemClock.elapsedRealtime() >= deadline ||
-                (preferCloud && (!unlocked() || !chatGptAgentEnabled())) ||
+                (cloud != null && (!unlocked() || (explicitAgent && !chatGptAgentEnabled()))) ||
                 (inPlace && !AssistantVoiceCommand.canRunAgent(AssistantHandoff.active(this), unlocked())) ||
                 (screenRequest && (!unlocked() || !LivePerception.active || LivePerception.epoch != captureEpoch)) }
             if (lazyConfig != null) {
@@ -1747,7 +1788,7 @@ class NoxService : Service() {
                 }
             }
             val routeStart = SystemClock.elapsedRealtime()
-            val mode = if (screenRequest) RequestMode.CHAT else if (deterministic || explicitAgent) RequestMode.AGENT else RequestRouter.route(text, image != null) { classificationPrompt ->
+            val mode = if (deterministic || explicitAgent) RequestMode.AGENT else if (screenRequest || cloud != null) RequestMode.CHAT else RequestRouter.route(text, image != null) { classificationPrompt ->
                 model.classifyRequest(classificationPrompt, stop)
             }
             android.util.Log.i("NoxLatency", "route=$mode elapsedMs=" + (SystemClock.elapsedRealtime() - routeStart))
@@ -1847,10 +1888,10 @@ class NoxService : Service() {
                 ).run(text, previous)
                 }
                 if (deterministic || inferredSearch != null) executeGoal { error("Verified deterministic goal must not invoke a model") }
-                else if (preferCloud) {
+                else if (cloud != null) {
                     val planner = ChatGptPlanner(applicationContext)
                     try {
-                        planner.withPlanner(text, tools::cloudObservation, stop) { decide ->
+                        planner.withPlanner(text, tools::cloudObservation, stop, effort = cloud.effort) { decide ->
                             executeGoal { prompt ->
                                 if (pendingMutation)
                                     throw AgentDenied("Результат предыдущего действия не подтверждён. Проверь экран.")
@@ -1880,6 +1921,8 @@ class NoxService : Service() {
                         error.message ?: "Планирование с ChatGPT остановлено."
                     }
                 } else model.withAgentPlanner(stop, shortDecisions = goal.arithmetic, block = executeGoal)
+            } else if (cloud != null) {
+                generateCloudChat(text, cloud, stop).also { if (it.isNotBlank() && !stop()) replyKind = "chat" }
             } else {
                 val result = model.chat(if (inPlace) "Ответь на запрос текстом. Не заявляй о выполнении внешних действий или поиске, которых не было.\n" + prompt else prompt, image, thinkingBudget > 0, stop, thinkingBudget = thinkingBudget, request = text) { chunk ->
                 val now = SystemClock.elapsedRealtime()
@@ -1893,7 +1936,7 @@ class NoxService : Service() {
             }
             val elapsed = SystemClock.elapsedRealtime() - start
             traceMemory("request_end")
-            val stats = if (mode == RequestMode.CHAT && !stop()) model.chatStats() else null
+            val stats = if (cloud == null && mode == RequestMode.CHAT && !stop()) model.chatStats() else null
             main.post {
                 if (!destroyed && !generationCancelled) { elapsedMs = elapsed; decodeStats = stats }
             }

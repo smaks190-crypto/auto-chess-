@@ -737,7 +737,7 @@ class MainActivity : ComponentActivity() {
                 chatGptBusy = false
                 chatGptModels = modelsResult.getOrDefault(emptyList())
                 val profile = chatGptAuth.profile()
-                if (profile != null && chatGptModels.isNotEmpty() &&
+                if (!prefs.getBoolean("active_chatgpt", false) && profile != null && chatGptModels.isNotEmpty() &&
                     chatGptModels.none { it.slug == profile.selectedModel }) {
                     chatGptAuth.selectModel(chatGptModels.first().slug)
                 }
@@ -810,7 +810,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             "chatgpt_disconnect" -> {
-                prefs.edit().putBoolean("chatgpt_agent", false).apply()
+                prefs.edit().putBoolean("chatgpt_agent", false).putBoolean("active_chatgpt", false).apply()
                 chatGptBusy = true
                 chatGptAuth.disconnectWithResult { revoked ->
                     if (!isFinishing && !isDestroyed) {
@@ -822,11 +822,17 @@ class MainActivity : ComponentActivity() {
                 }
                 renderWeb()
             }
-            "chatgpt_model" -> {
-                val allowed = chatGptModels.any { it.slug == command.text }
-                if (!allowed || !chatGptAuth.selectModel(command.text)) {
+            "chatgpt_choice" -> {
+                val model = chatGptModels.firstOrNull { it.slug == command.text }
+                if (model == null || (command.cloudEffort != "auto" && command.cloudEffort !in model.efforts) ||
+                    !chatGptAuth.selectModel(model.slug)) {
                     ack(command.op, false, "Выбери модель из доступного списка")
+                } else {
+                    prefs.edit().putBoolean("active_chatgpt", true)
+                        .putString("chatgpt_effort_${model.slug}", command.cloudEffort).apply()
+                    ack(command.op, true)
                 }
+                webStateKey = ""
                 renderWeb()
             }
             "chatgpt_agent" -> {
@@ -900,7 +906,7 @@ class MainActivity : ComponentActivity() {
             "model_cancel", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "reduce_motion", "float_button")
         if (c.op.startsWith("chatgpt_")) {
             val allowed = when (c.op) {
-                "chatgpt_model" -> webPage == "chat"
+                "chatgpt_choice" -> webPage == "chat"
                 "chatgpt_models" -> webPage == "chat" || webPage == "settings"
                 else -> webPage == "settings"
             }
@@ -992,6 +998,7 @@ class MainActivity : ComponentActivity() {
                 if (webPage != "chat" || c.model !in catalog.indices || c.effort !in ChatEffort.entries.indices) {
                     ack(c.op, false); return
                 }
+                prefs.edit().putBoolean("active_chatgpt", false).apply()
                 applyMatrix(MatrixChoice(c.model, ChatEffort.entries[c.effort]))
                 ack(c.op, true)
                 webStateKey = ""
@@ -1002,7 +1009,7 @@ class MainActivity : ComponentActivity() {
             }
             "chat_older" -> s.loadOlderMessages()
             "chat_edit", "chat_regenerate" -> {
-                if (webPage != "chat" || webVoiceOpen || s.attachedImage != null || s.loaded == null) {
+                if (webPage != "chat" || webVoiceOpen || s.attachedImage != null || (!s.cloudChatSelected() && s.loaded == null)) {
                     ack(c.op, false, "Для ветвления загрузи модель, заверши диктовку и убери вложение")
                     return
                 }
@@ -1107,13 +1114,16 @@ class MainActivity : ComponentActivity() {
             .put("modelIndex", loaded?.index ?: models.selectedItemPosition.coerceIn(catalog.indices))
             .put("modelName", loaded?.let { catalog[it.index].name } ?: "Модель не загружена")
             .put("chatGptConnected", chatGptProfile != null)
+            .put("activeCloud", prefs.getBoolean("active_chatgpt", false))
             .put("chatGptAccount", chatGptProfile?.let { it.email.ifBlank { it.name } }.orEmpty())
             .put("chatGptSelected", chatGptProfile?.selectedModel.orEmpty())
+            .put("chatGptEffort", prefs.getString("chatgpt_effort_${chatGptProfile?.selectedModel.orEmpty()}", "auto"))
             .put("chatGptStatus", chatGptStatus)
             .put("chatGptBusy", chatGptBusy)
             .put("chatGptAgent", prefs.getBoolean("chatgpt_agent", false))
             .put("chatGptModels", org.json.JSONArray(chatGptModels.map {
                 org.json.JSONObject().put("id", it.slug).put("name", it.name)
+                    .put("efforts", org.json.JSONArray(it.efforts))
             }))
             .put("modelDetails", details.text.toString())
             .put("selectedModel", selected)

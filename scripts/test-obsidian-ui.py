@@ -64,9 +64,10 @@ with sync_playwright() as playwright:
     page.locator('.msg.bot .msghead summary').click()
     page.get_by_role('button', name='Копировать').click()
     page.wait_for_function("commands.some(command => command.op === 'copy' && command.text === 'Короткий ответ')")
-    page.locator('#composerTools summary').click()
-    page.locator('#effortBtn').click()
-    page.get_by_text('Qwen 3.5 2B', exact=True).last.click()
+    assert page.locator('header #modelAccess').count() == 0
+    assert page.locator('.composer .controls #modelAccess + #dictationMic').count() == 1
+    page.locator('#modelAccess').click()
+    page.locator('#activeModelChoice').select_option('local:1')
     page.locator('#cancelChoice').click()
     assert not page.evaluate("commands.some(command => command.op === 'choice')")
     page.locator('[data-tab=settings]').click()
@@ -76,7 +77,7 @@ with sync_playwright() as playwright:
     assert page.locator('#screen-settings select').count() == 0
     page.locator('[data-tab=chat]').click()
     page.locator('#modelAccess').click()
-    page.locator('#modelChoices').get_by_text('Qwen 3.5 2B').click()
+    page.locator('#activeModelChoice').select_option('local:1')
     page.locator('#effortChoices').get_by_text('Глубоко').click()
     page.locator('#applyChoice').click()
     page.wait_for_function("commands.some(command => command.op === 'choice' && command.model === 1 && command.effort === 3)")
@@ -88,7 +89,7 @@ with sync_playwright() as playwright:
     page.get_by_text('Нет действий с таким статусом.').wait_for()
     page.locator('[data-tab=chat]').click()
     page.locator('#modelAccess').click()
-    page.locator('#modelChoices').get_by_text('Qwen 3.5 4B').click()
+    page.locator('#activeModelChoice').select_option('local:2')
     page.evaluate("assistantEvent({type:'draft', text:'Из панели'})")
     page.locator('#effortSheet').wait_for(state='hidden')
     page.wait_for_function("document.querySelector('#prompt').value.includes('Из панели')")
@@ -132,25 +133,64 @@ with sync_playwright() as playwright:
     page.locator('#chatGptSetup').click()
     page.locator('#chatGptSignIn').click()
     page.wait_for_function("commands.some(command => command.op === 'chatgpt_sign_in')")
-    page.evaluate("""window.cloudState = () => chatState('2', {chatGptConnected:true, chatGptAccount:'QA',
-      chatGptSelected:'gpt-6.2-sol', chatGptModels:[{id:'gpt-6.2-sol',name:'GPT'},{id:'gpt-next',name:'GPT Next'}]}); cloudState()""")
+    page.evaluate("""window.cloudState = (extra = {}) => chatState('2', {
+      chatGptConnected:true, chatGptAccount:'QA', loaded:true,
+      activeCloud:true, chatGptAgent:true, chatGptSelected:'gpt-6.2-sol', chatGptEffort:'medium',
+      chatGptModels:[{id:'gpt-6.2-sol',name:'GPT',efforts:['medium','high']},
+        {id:'gpt-next',name:'GPT Next',efforts:['high']},
+        {id:'gpt-simple',name:'GPT Simple',efforts:[]}], ...extra
+    }); cloudState({chatGptAgent:false})""")
     page.locator('#chatGptAgent').click()
     page.wait_for_function("commands.some(command => command.op === 'chatgpt_agent' && command.enabled === true)")
+    page.evaluate('cloudState()')
     page.locator('#chatGptProbe').click()
     page.wait_for_function("commands.some(command => command.op === 'chatgpt_probe')")
     page.locator('[data-tab=chat]').click()
-    page.locator('#modelAccess').click()
-    assert page.locator('#chatGptModel').input_value() == 'gpt-6.2-sol'
-    page.locator('#chatGptModel').select_option('gpt-next')
+    page.locator('#composerTools summary').click()
+    page.locator('#mode').click()
+    assert page.locator('#mode span').text_content() == 'Агент · GPT'
+    page.get_by_role('button', name='Выбрать модель: GPT', exact=True).click()
+    picker = page.locator('#activeModelChoice')
+    current_effort = page.locator('#effortChoices input:checked')
+    assert picker.input_value() == 'gpt:gpt-6.2-sol'
+    assert current_effort.input_value() == 'medium'
+    assert page.locator('#effortChoices input').count() == 3
+    picker.select_option('gpt:gpt-next')
+    assert current_effort.input_value() == 'auto'
+    page.locator('#effortChoices').get_by_text('Высокая', exact=True).click()
     page.evaluate('cloudState()')
     page.locator('#cancelChoice').click()
-    assert not page.evaluate("commands.some(command => command.op === 'chatgpt_model')")
+    assert not page.evaluate("commands.some(command => command.op === 'chatgpt_choice')")
+    assert page.locator('#modelAccess').evaluate('button => document.activeElement === button')
     page.locator('#modelAccess').click()
-    assert page.locator('#chatGptModel').input_value() == 'gpt-6.2-sol'
-    page.locator('#chatGptModel').select_option('gpt-next')
+    assert picker.input_value() == 'gpt:gpt-6.2-sol'
+    assert current_effort.input_value() == 'medium'
+    picker.select_option('gpt:gpt-next')
+    page.locator('#effortChoices').get_by_text('Высокая', exact=True).click()
     page.evaluate('cloudState()')
+    assert current_effort.input_value() == 'high'
     page.locator('#applyChoice').click()
-    page.wait_for_function("commands.some(command => command.op === 'chatgpt_model' && command.model === 'gpt-next')")
+    page.wait_for_function("commands.some(c => c.op === 'chatgpt_choice' && c.model === 'gpt-next' && c.effort === 'high')")
+    assert page.evaluate("commands.filter(c => c.op === 'choice' || c.op === 'chatgpt_choice').length") == 2
+    page.evaluate("""assistantEvent({type:'ack', op:'chatgpt_choice', ok:true});
+      cloudState({chatGptSelected:'gpt-next',chatGptEffort:'high'})""")
+    page.get_by_role('button', name='Выбрать модель: GPT Next').click()
+    picker.select_option('gpt:gpt-simple')
+    assert current_effort.input_value() == 'auto'
+    assert page.locator('#effortChoices input').count() == 1
+    page.locator('#applyChoice').click()
+    page.wait_for_function("commands.some(c => c.op === 'chatgpt_choice' && c.model === 'gpt-simple' && c.effort === 'auto')")
+    page.evaluate("""assistantEvent({type:'ack', op:'chatgpt_choice', ok:true});
+      cloudState({chatGptSelected:'gpt-simple',chatGptEffort:'auto'})""")
+    page.get_by_role('button', name='Выбрать модель: GPT Simple').click()
+    picker.select_option('local:0')
+    assert page.locator('#effortChoices input').count() == 4
+    page.locator('#applyChoice').click()
+    page.wait_for_function("commands.some(c => c.op === 'choice' && c.model === 0 && c.effort === 0)")
+    assert page.evaluate("commands.filter(c => c.op === 'choice' || c.op === 'chatgpt_choice').length") == 4
+    assert not page.evaluate("commands.some(c => c.op === 'chatgpt_model')")
+    page.evaluate("""assistantEvent({type:'ack', op:'choice', ok:true}); cloudState({activeCloud:false})""")
+    page.wait_for_function("document.querySelector('#mode span').textContent === 'Агент'")
     page.locator('[data-tab=settings]').click()
     page.locator('#chatGptDisconnect').click()
     page.wait_for_function("commands.some(command => command.op === 'chatgpt_disconnect')")
