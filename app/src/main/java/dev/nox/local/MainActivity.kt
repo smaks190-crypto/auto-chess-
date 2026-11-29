@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(12))
-            setBackgroundColor(Color.rgb(24, 25, 30))
+            setBackgroundColor(Color.rgb(32, 33, 39))
             isClickable = true
             accessibilityPaneTitle = "История чатов"
         }
@@ -238,7 +238,25 @@ class MainActivity : ComponentActivity() {
         panel.addView(row("＋  Новый чат") { closeHistoryDrawer(); s.newChat() })
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         panel.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val today = java.time.LocalDate.now()
+        var lastGroup: String? = null
         for (chat in s.chatThreads()) {
+            val day = java.time.Instant.ofEpochMilli(chat.updated).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            val group = when (day) {
+                today -> "Сегодня"
+                today.minusDays(1) -> "Вчера"
+                else -> "Ранее"
+            }
+            if (group != lastGroup) {
+                list.addView(TextView(this).apply {
+                    text = group
+                    textSize = 13f
+                    setTextColor(Color.rgb(186, 183, 202))
+                    setPadding(dp(14), dp(14), 0, dp(4))
+                    isAccessibilityHeading = true
+                })
+                lastGroup = group
+            }
             val current = chat.id == s.chatId
             val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             list.addView(line)
@@ -982,6 +1000,9 @@ class MainActivity : ComponentActivity() {
                 org.json.JSONObject().put("id", it.id.toString()).put("user", it.user).put("text", it.text).put("state", it.state).put("kind", it.kind)
             }))
             .put("events", org.json.JSONArray(s?.agentJournal.orEmpty()))
+            .put("tasks", org.json.JSONArray(s?.actionEntries.orEmpty().map {
+                org.json.JSONObject().put("title", it.title).put("detail", it.detail).put("state", it.state)
+            }))
         val key = st.toString()
         if (key != webStateKey) { webStateKey = key; obsidian.send(st) }
         if (isVisible && DeviceInteraction.unlocked(this) && pendingAssistantShowChat) {

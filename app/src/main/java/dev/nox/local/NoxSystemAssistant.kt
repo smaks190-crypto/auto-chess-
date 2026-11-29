@@ -181,9 +181,9 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
             isClickable = true
             isFocusableInTouchMode = true
             background = GradientDrawable().apply {
-                setColor(Color.rgb(34, 34, 37))
+                setColor(Color.rgb(41, 41, 50))
                 cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.rgb(55, 54, 61))
+                setStroke(dp(1), Color.rgb(85, 82, 95))
             }
             clipToOutline = true
             elevation = dp(8).toFloat()
@@ -206,10 +206,17 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
             setTextIsSelectable(true)
             visibility = View.GONE
         }
-        val answerScroll = android.widget.ScrollView(ctx).apply {
+        val answerScroll = object : android.widget.ScrollView(ctx) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val available = if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.UNSPECIFIED)
+                    dp(160) else View.MeasureSpec.getSize(heightMeasureSpec)
+                val height = minOf(dp(160), available)
+                super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+            }
+        }.apply {
             isFillViewport = false
             addView(answer, FrameLayout.LayoutParams(-1, -2))
-            layoutParams = LinearLayout.LayoutParams(-1, dp(180))
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
             visibility = View.GONE
         }
         content.addView(answerScroll)
@@ -246,7 +253,11 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
             .also { controls.addView(it, LinearLayout.LayoutParams(dp(48), dp(48))) }
         send = control(R.drawable.ic_nox_send, "Отправить команду") {
             val text = input?.text?.toString()?.trim().orEmpty()
-            if (session == null && text.isNotEmpty()) submitInPlace(text, speak = text == dictatedDraft)
+            if (requestId != null || pendingCommand != null) {
+                pendingCommand = null
+                if (requestId != null && requestId == service?.assistantRequestId) service?.cancelGeneration()
+                refresh()
+            } else if (session == null && text.isNotEmpty()) submitInPlace(text, speak = text == dictatedDraft)
         }.also { controls.addView(it, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(5) }) }
         controls.addView(control(R.drawable.ic_nox_close, "Закрыть") { hide() },
             LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(5) })
@@ -254,7 +265,7 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
         wave = AssistantWave(ctx).also {
             it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             it.visibility = View.GONE
-            content.addView(it, LinearLayout.LayoutParams(-1, dp(14)))
+            content.addView(it, LinearLayout.LayoutParams(dp(88), dp(10)))
         }
         surface.addView(content, FrameLayout.LayoutParams(-1, -2))
         val params = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
@@ -304,7 +315,7 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
         getWindow().window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setDimAmount(.18f)
+            setDimAmount(.06f)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         }
         val newlyShown = !shown
@@ -581,8 +592,14 @@ private class NoxAssistantSession(private val ctx: Context) : VoiceInteractionSe
         }
         chat?.apply { isEnabled = permitted && !restricted && !recording; alpha = if (isEnabled) 1f else .45f }
         send?.apply {
-            visibility = if (!recording && !input?.text.isNullOrBlank()) View.VISIBLE else View.GONE
-            isEnabled = permitted && requestId == null && pendingCommand == null && service?.busy == false
+            val running = requestId != null || pendingCommand != null
+            visibility = if (running || (!recording && !input?.text.isNullOrBlank())) View.VISIBLE else View.GONE
+            isEnabled = permitted && (running || service?.busy == false)
+            val label = if (running) "Отменить запрос" else "Отправить команду"
+            if (contentDescription != label) {
+                contentDescription = label
+                setImageResource(if (running) R.drawable.ic_nox_stop else R.drawable.ic_nox_send)
+            }
         }
     }
 

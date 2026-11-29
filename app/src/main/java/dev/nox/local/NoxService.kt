@@ -401,6 +401,21 @@ class NoxService : Service() {
         private set
     internal var attachedImage: File? = null
         private set
+    internal data class ActionEntry(val title: String, val detail: String, val state: String)
+    private val completedActions = ArrayDeque<ActionEntry>()
+    private var currentAction: String? = null
+    private var currentActionVerified = false
+    internal val actionEntries: List<ActionEntry>
+        get() = completedActions.toList() + listOfNotNull(currentAction?.let { ActionEntry(it, status, "running") })
+
+    private fun finishAction(detail: String, state: String) {
+        val title = currentAction ?: return
+        completedActions.addLast(ActionEntry(title, detail, state))
+        while (completedActions.size > 30) completedActions.removeFirst()
+        currentAction = null
+        currentActionVerified = false
+    }
+
     private val agentEvents = ArrayDeque<String>()
     internal val agentJournal: List<String> get() = agentEvents.toList()
     internal var report = ""
@@ -474,7 +489,7 @@ class NoxService : Service() {
             visibleLimit = ChatArchive.PAGE
             loadChat(select())
             attachedImage?.delete(); attachedImage = null
-            agentEvents.clear()
+            agentEvents.clear(); completedActions.clear()
             assistantReply = ""
             assistantResultVisible = false
             pendingHistoryResponse = false
@@ -500,7 +515,7 @@ class NoxService : Service() {
             historyReady = false; status = "Ветка сохранена, перезапусти Нокс."; publish(); return false
         }
         val request = history.last().takeIf { it.user }?.text ?: return false
-        agentEvents.clear()
+        agentEvents.clear(); completedActions.clear()
         assistantReply = ""; assistantResultVisible = false
         partial = ""; elapsedMs = null; decodeStats = null
         pendingHistoryResponse = true
@@ -942,6 +957,7 @@ class NoxService : Service() {
     }
 
     private fun syncCaption() {
+        val reduceMotion = getSharedPreferences("nox_ui", MODE_PRIVATE).getBoolean("reduce_motion", false)
         val wm = getSystemService(WindowManager::class.java) ?: return
         // Never animate an outgoing caption over our own visible chat/settings.
         if (MainActivity.isOnScreen || !unlocked()) {
@@ -954,6 +970,7 @@ class NoxService : Service() {
             agentActionLabel.takeIf { agentRunning && !generationCancelled }, speech)
         if (bubble == null || selected == null) {
             val view = caption ?: return
+            if (reduceMotion) { removeCaption(wm); return }
             if (captionClosing) return
             captionClosing = true
             view.animate().cancel()
@@ -986,10 +1003,12 @@ class NoxService : Service() {
                 filterTouchesWhenObscured = true
                 setOnClickListener { if (agentRunning && !generationCancelled) cancelGeneration() }
             }
-            scaleX = 0.08f
-            scaleY = 0.04f
+            if (!reduceMotion) {
+                scaleX = 0.08f
+                scaleY = 0.04f
+            }
         }
-        val width = minOf(dp(280f), wm.currentWindowMetrics.bounds.width() - dp(32f)).coerceAtLeast(dp(80f))
+        val width = minOf(dp(216f), wm.currentWindowMetrics.bounds.width() - dp(32f)).coerceAtLeast(dp(80f))
         val p = WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -1005,7 +1024,7 @@ class NoxService : Service() {
         runCatching { wm.addView(view, p) }.onSuccess {
             caption = view
             captionClosing = false
-            view.animate().scaleX(1f).scaleY(1f).setDuration(220L).start()
+            if (!reduceMotion) view.animate().scaleX(1f).scaleY(1f).setDuration(220L).start()
         }
     }
 
@@ -1131,6 +1150,8 @@ class NoxService : Service() {
                         partial = ""; status = "Задача остановлена"
                     } else result.fold(onSuccess = { status = "Готово"; finish(it) },
                         onFailure = { partial = ""; status = "Ошибка: " + (it.message ?: it.javaClass.simpleName) })
+                    if (wasCancelled) finishAction("Выполнение остановлено", "stopped")
+                    else if (result.isFailure) finishAction("Не удалось выполнить поручение", "failed")
                     if (pendingHistoryResponse) {
                         // A cancelled/failed response is retained but never reused as verified context.
                         pendingHistoryResponse = false
@@ -1421,6 +1442,7 @@ class NoxService : Service() {
         partial = ""; elapsedMs = null; decodeStats = null
         fun finishRequest(answer: String, say: Boolean, kind: String = "other") {
             if (inPlace) assistantReply = answer
+            finishAction(answer.take(400), if (currentActionVerified) "verified" else "failed")
             complete(answer, say, kind)
         }
         if (image == null) ExtraTools.parse(text)?.let { extra ->
@@ -1473,6 +1495,7 @@ class NoxService : Service() {
         }
         val originalGoal = GoalState(text)
         val deterministic = !screenRequest && image == null && originalGoal.requiresNoModel
+        if (deterministic || (forceAgent && image == null && !screenRequest)) currentAction = text.take(120)
         // Load only an existing selected local file. No implicit downloads/imports.
         val lazyConfig = if (!deterministic && loaded == null) {
             val prefs = getSharedPreferences("nox_ui", MODE_PRIVATE)
@@ -1549,6 +1572,7 @@ class NoxService : Service() {
                 main.post {
                     if (!destroyed && generating && !generationCancelled) {
                         agentRunning = true
+                        currentAction = text.take(120)
                         assistantResultVisible = inPlace && prepareAgent != null
                         status = "Анализирую задачу…"
                         publish()
@@ -1573,6 +1597,11 @@ class NoxService : Service() {
                         android.util.Log.i("NoxAgent", event)
                         main.post {
                             if (!destroyed) {
+                                if (event.endsWith("finish_verified=true") || event.endsWith("launch_verified=true")) {
+                                    currentActionVerified = true
+                                } else if (event.endsWith("finish_verified=false") || event.endsWith("finish=unsupported_goal")) {
+                                    currentActionVerified = false
+                                }
                                 agentEvents.addLast(event)
                                 while (agentEvents.size > 60) agentEvents.removeFirst()
                                 listener?.invoke()
