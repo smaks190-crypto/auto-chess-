@@ -1,0 +1,25 @@
+package dev.nox.local
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CloudUiProjectionTest {
+    private fun search(id: String, label: String = "Поиск", enabled: Boolean = true, editable: Boolean = false) =
+        GoalNode("", label, id, description = label, kind = "ImageButton",
+            enabled = enabled, clickable = true, editable = editable)
+
+    @Test fun exactPublicSearchControlCanBeProjectedWithoutOtherScreenContent() {
+        val hidden = listOf(search("2", "Личный чат"), search("3", enabled = false), search("4", editable = true))
+        assertEquals(mapOf("1" to "открыть поиск"), cloudClickRoles("com.avito.android", hidden + search("1")))
+        assertTrue(cloudClickRoles("com.avito.android", listOf(search("1"), search("5"))).isEmpty())
+        assertTrue(cloudClickRoles("org.telegram.messenger", listOf(search("1"))).isEmpty())
+    }
+
+    @Test fun calculatorExposesOnlyKnownEnabledKeysWithTemporaryNumericIds() {
+        val calculator = "com.sec.android.app.popupcalculator"
+        val key = GoalNode("$calculator:id/calc_keypad_btn_04", "private", id = "9", clickable = true)
+        assertEquals(mapOf("9" to "04"), cloudClickRoles(calculator, listOf(key,
+            key.copy(id = "10", enabled = false), key.copy(id = "bad"), key.copy(id = "11", resource = "arbitrary"))))
+    }
+}

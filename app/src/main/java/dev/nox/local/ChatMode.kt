@@ -13,7 +13,7 @@ internal enum class ChatMode(val wire: String, val cloudActiveKey: String, val l
         const val PREF = "chat_mode"
         const val BASIC_MODEL = "basic_chatgpt_model"
         const val BASIC_ACCOUNT = "basic_chatgpt_account"
-        val workEfforts = setOf("low", "medium", "high")
+        val workEfforts = setOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
         fun fromPreference(value: String?, legacyCloudSelected: Boolean): ChatMode =
             entries.firstOrNull { it.wire == value } ?: if (legacyCloudSelected) WORK else CHAT

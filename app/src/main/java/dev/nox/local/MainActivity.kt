@@ -195,6 +195,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val mcpConnections by lazy {
+        McpConnections(this, ::appDialog) {
+            webStateKey = ""
+            renderWeb()
+        }
+    }
+
     private var historyDrawer: FrameLayout? = null
 
     private fun closeHistoryDrawer() {
@@ -419,12 +426,8 @@ class MainActivity : ComponentActivity() {
         val brand = textLabel("N.O.X.", 24f).apply { typeface = Typeface.DEFAULT_BOLD }
         top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(button("← Назад") { closeAdvanced() }, LinearLayout.LayoutParams(-2, -2))
-        val savedMode = chatMode()
-        effort = localEffort(savedMode)
-        if (!prefs.contains(ChatMode.PREF)) {
-            prefs.edit().putString(ChatMode.PREF, savedMode.wire)
-                .putString(ChatMode.CHAT.localEffortKey, localEffort(ChatMode.CHAT).name).apply()
-        }
+        migrateChatSelection()
+        effort = localEffort(ChatMode.WORK)
         root.addView(top)
         header = textLabel("Локальный ассистент", 13f, accent)
         root.addView(header)
@@ -697,8 +700,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun chatMode() = ChatMode.fromPreference(prefs.getString(ChatMode.PREF, null),
-        prefs.getBoolean(ChatMode.WORK.cloudActiveKey, false))
+    private fun migrateChatSelection() {
+        if (prefs.getBoolean("unified_chat_selection", false)) return
+        val wasChat = ChatMode.fromPreference(prefs.getString(ChatMode.PREF, null),
+            prefs.getBoolean(ChatMode.WORK.cloudActiveKey, false)) == ChatMode.CHAT
+        val editor = prefs.edit().putBoolean("unified_chat_selection", true)
+        if (wasChat) {
+            val profile = chatGptAuth.profile()
+            val basic = prefs.getString(ChatMode.BASIC_MODEL, null)
+            val cloud = profile != null && profile.replyKind == prefs.getString(ChatMode.BASIC_ACCOUNT, null) &&
+                prefs.getBoolean(ChatMode.CHAT.cloudActiveKey, false) && basic != null && chatGptAuth.selectModel(basic)
+            editor.putString(ChatMode.WORK.localEffortKey, localEffort(ChatMode.CHAT).name)
+                .putBoolean(ChatMode.WORK.cloudActiveKey, cloud)
+            if (cloud) editor.putString("chatgpt_effort_$basic", "none")
+        }
+        editor.apply()
+    }
 
     private fun localEffort(mode: ChatMode) = runCatching {
         ChatEffort.valueOf(prefs.getString(mode.localEffortKey, null)
@@ -708,8 +725,8 @@ class MainActivity : ComponentActivity() {
     private fun applyMatrix(choice: MatrixChoice) {
         val s = service ?: return
         if (s.busy) return
-        effort = choice.effort
-        prefs.edit().putString(chatMode().localEffortKey, effort.name).apply()
+        effort = choice.effort.forModel(choice.model)
+        prefs.edit().putString(ChatMode.WORK.localEffortKey, effort.name).apply()
         effortChip.text = effort.label
         effortSetting.text = "Мышление · " + effort.label
         if (choice.model != s.loaded?.index) {
@@ -791,14 +808,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleChatGptCommand(command: ObsidianCommand) {
-        if (command.op == "chatgpt_open_chat" || command.op == "chatgpt_usage") {
-            val url = if (command.op == "chatgpt_usage") "https://chatgpt.com/settings/usage" else "https://chatgpt.com/"
-            val opened = isOnScreen && topResumed && DeviceInteraction.unlocked(this) && runCatching {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
-            }.isSuccess
-            ack(command.op, opened, if (opened) "" else "Не удалось открыть ChatGPT")
-            return
-        }
         if (chatGptBusy || service?.busy == true) {
             ack(command.op, false, "Дождись завершения текущей операции")
             return
@@ -837,11 +846,9 @@ class MainActivity : ComponentActivity() {
             "chatgpt_models" -> refreshChatGptModels()
             "chatgpt_probe" -> {
                 val profile = chatGptAuth.profile()
-                val mode = chatMode()
-                val slug = if (profile == null) "" else if (mode == ChatMode.CHAT) basicModel(profile).orEmpty()
-                    else profile.selectedModel
+                val slug = profile?.selectedModel.orEmpty()
                 val model = chatGptModels.firstOrNull { it.slug == slug }
-                val effort = model?.let { mode.cloudEffort(it, savedCloudEffort(slug)) }
+                val effort = model?.let { ChatMode.WORK.cloudEffort(it, savedCloudEffort(slug)) }
                 if (effort == null) {
                     ack(command.op, false, "Сначала обнови список и выбери модель")
                     return
@@ -879,42 +886,20 @@ class MainActivity : ComponentActivity() {
                 renderWeb()
             }
             "chatgpt_choice" -> {
-                val profile = chatGptAuth.profile()
-                val mode = chatMode()
                 val model = chatGptModels.firstOrNull { it.slug == command.text }
-                val effort = model?.let { mode.cloudEffort(it, command.cloudEffort) }
-                if (profile == null || model == null || effort == null ||
-                    (mode == ChatMode.CHAT && model.slug != basicModel(profile)) ||
-                    (mode == ChatMode.WORK && !chatGptAuth.selectModel(model.slug))) {
+                val effort = model?.let { ChatMode.WORK.cloudEffort(it, command.cloudEffort) }
+                if (model == null || effort == null || !chatGptAuth.selectModel(model.slug)) {
                     ack(command.op, false, "Выбери модель из доступного списка")
                 } else {
-                    prefs.edit().putBoolean(mode.cloudActiveKey, true).apply {
-                        if (mode == ChatMode.CHAT) {
-                            putString(ChatMode.BASIC_MODEL, model.slug)
-                            putString(ChatMode.BASIC_ACCOUNT, profile.replyKind)
-                        } else putString("chatgpt_effort_${model.slug}", effort)
-                    }.apply()
+                    prefs.edit().putBoolean(ChatMode.WORK.cloudActiveKey, true)
+                        .putString("chatgpt_effort_${model.slug}", effort).apply()
                     ack(command.op, true)
                 }
                 webStateKey = ""
                 renderWeb()
             }
-            "chatgpt_agent" -> {
-                val profile = chatGptAuth.profile()
-                if (command.enabled && (profile == null ||
-                    (profile.selectedModel.isBlank() && basicModel(profile) == null))) {
-                    ack(command.op, false, "Сначала подключи ChatGPT Plan и выбери модель")
-                } else {
-                    prefs.edit().putBoolean("chatgpt_agent", command.enabled).apply()
-                }
-                renderWeb()
-            }
         }
     }
-
-    private fun basicModel(profile: ChatGptAuth.Profile): String? =
-        ChatMode.basicModel(chatGptModels, prefs.getString(ChatMode.BASIC_MODEL, null).orEmpty(),
-            profile.selectedModel)?.slug
 
     private fun savedCloudEffort(slug: String): String =
         prefs.getString("chatgpt_effort_$slug", "auto")?.takeIf { it in ChatMode.workEfforts } ?: "auto"
@@ -925,7 +910,7 @@ class MainActivity : ComponentActivity() {
         if (c.op == "ready") { webStateKey = ""; webImageKey = ""; renderWeb(); syncTelemetry(); return }
         if (!isVisible || advanced || !DeviceInteraction.unlocked(this)) { ack(c.op, false, "Открой и разблокируй Нокс"); return }
         val s = service
-        if (c.op in setOf("send", "clear", "new_chat", "chat_history", "chat_edit", "chat_regenerate", "cancel", "choice", "voice_start", "model_select",
+        if (c.op in setOf("send", "clear", "new_chat", "chat_history", "chat_edit", "chat_regenerate", "chat_branch", "cancel", "choice", "voice_start", "model_select",
                 "model_load", "model_import", "model_catalog", "benchmark") ||
             (c.op == "page" && c.text != "chat")) {
             pendingAssistantCommand = null
@@ -981,32 +966,26 @@ class MainActivity : ComponentActivity() {
         }
         val settingsOps = setOf("search_settings", "system_assistant", "overlay_permission", "accessibility_permission",
             "model_select", "model_gpu", "model_vision", "model_load", "model_import", "model_catalog",
-            "model_cancel", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "reduce_motion", "float_button",
-            "phone_mcp_settings")
+            "model_cancel", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "reduce_motion", "float_button")
         if (c.op.startsWith("chatgpt_")) {
             val allowed = when (c.op) {
                 "chatgpt_choice" -> webPage == "chat"
-                "chatgpt_models", "chatgpt_open_chat", "chatgpt_usage" -> webPage == "chat" || webPage == "settings"
+                "chatgpt_models" -> webPage == "chat" || webPage == "settings"
                 else -> webPage == "settings"
             }
             if (allowed) handleChatGptCommand(c) else ack(c.op, false, "Открой соответствующий экран Нокса")
             return
         }
-        if (c.op == "chat_mode") {
-            if (webPage != "chat" || s?.busy != false || chatGptBusy) {
-                ack(c.op, false, "Открой чат и дождись завершения текущей операции")
-                return
+        if (c.op in setOf("phone_mcp_settings", "github_settings", "custom_connector_settings")) {
+            if (webPage != "connectors" || !topResumed) { ack(c.op, false, "Открой коннекторы"); return }
+            when (c.op) {
+                "phone_mcp_settings" -> phoneMcpSettings.show()
+                else -> mcpConnections.show(c.op == "github_settings")
             }
-            val mode = ChatMode.entries.first { it.wire == c.text }
-            prefs.edit().putString(ChatMode.PREF, mode.wire).apply()
-            effort = localEffort(mode)
-            ack(c.op, true)
-            render()
             return
         }
         if (c.op in settingsOps && webPage != "settings") { ack(c.op, false, "Открой настройки"); return }
         when (c.op) {
-            "phone_mcp_settings" -> { phoneMcpSettings.show(); return }
             "search_settings" -> {
                 if (!DeviceInteraction.unlocked(this)) { ack(c.op, false, "Разблокируй телефон"); return }
                 val field = EditText(this).apply {
@@ -1082,15 +1061,16 @@ class MainActivity : ComponentActivity() {
                     s.benchmark(models.selectedItemPosition, gpu.isChecked, vision.isChecked)
                 }.show()
             "send" -> {
-                if (c.agent && s.attachedImage != null) { ack(c.op, false, "Убери изображение для управления телефоном"); return }
-                s.ask(c.text, s.attachedImage, speak = c.voice, thinkingBudget = effort.budget(c.text, s.attachedImage != null), forceAgent = c.agent)
+                if (webPage != "chat") { ack(c.op, false); return }
+                s.ask(c.text, s.attachedImage, speak = c.voice,
+                    thinkingBudget = effort.forModel(s.loaded?.index ?: models.selectedItemPosition).budget(c.text, s.attachedImage != null), document = s.attachedDocument)
                 ack(c.op, true)
             }
             "choice" -> {
                 if (webPage != "chat" || c.model !in catalog.indices || c.effort !in ChatEffort.entries.indices) {
                     ack(c.op, false); return
                 }
-                prefs.edit().putBoolean(chatMode().cloudActiveKey, false).apply()
+                prefs.edit().putBoolean(ChatMode.WORK.cloudActiveKey, false).apply()
                 applyMatrix(MatrixChoice(c.model, ChatEffort.entries[c.effort]))
                 ack(c.op, true)
                 webStateKey = ""
@@ -1100,41 +1080,14 @@ class MainActivity : ComponentActivity() {
                 s.newChat()
             }
             "chat_older" -> s.loadOlderMessages()
-            "chat_edit", "chat_regenerate" -> {
-                if (webPage != "chat" || webVoiceOpen || s.attachedImage != null || (!s.cloudChatSelected() && s.loaded == null)) {
-                    ack(c.op, false, "Для ветвления загрузи модель, заверши диктовку и убери вложение")
+            "chat_edit", "chat_regenerate", "chat_branch" -> {
+                if (webPage != "chat" || webVoiceOpen || s.attachedImage != null || s.attachedDocument != null) {
+                    ack(c.op, false, "Заверши диктовку и убери вложение")
                     return
                 }
-                val selected = s.turns.singleOrNull { it.id == c.messageId }
-                if (selected == null) { ack(c.op, false, "Сообщение недоступно"); return }
-                val source = s.chatId
-                val messageId = selected.id
-                val regenerate = c.op == "chat_regenerate"
-                fun branch(replacement: String?) {
-                    if (!s.branchReply(source, messageId, replacement, effort))
-                        ack(c.op, false, "Не удалось создать ветку. Проверь текущий чат и модель.")
-                }
-                if (regenerate) {
-                    if (selected.user || !ConversationContext.isTextReply(selected.kind) || selected.state != "complete") {
-                        ack(c.op, false, "Повтор доступен только для текстовых ответов модели")
-                        return
-                    }
-                    branch(null)
-                } else {
-                    if (!selected.user || selected.state != "complete") { ack(c.op, false); return }
-                    val field = EditText(this).apply {
-                        setText(selected.text)
-                        setSelection(text.length)
-                        minLines = 3
-                        maxLines = 8
-                        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                        filters = arrayOf(android.text.InputFilter.LengthFilter(2000))
-                    }
-                    appDialog().setTitle("Изменить запрос в новой ветке")
-                        .setMessage("Исходный чат сохранится. Новый ответ — только текст, без запуска инструментов, приложений или вложений.")
-                        .setView(field).setNegativeButton("Отмена", null)
-                        .setPositiveButton("Создать ветку") { _, _ -> branch(field.text.toString()) }.show()
-                }
+                val ok = if (c.op == "chat_branch") s.branchSnapshot(c.messageId)
+                    else s.branchReply(s.chatId, c.messageId, c.text.takeIf { c.op == "chat_edit" }, effort.forModel(s.loaded?.index))
+                ack(c.op, ok, if (ok) "" else "Не удалось создать ветку. Проверь текущий чат и модель.")
             }
             "chat_history" -> {
                 closeWebDictation()
@@ -1152,7 +1105,8 @@ class MainActivity : ComponentActivity() {
             }
             "background" -> toggleBackgroundVoice()
             "bluetooth" -> s.toggleBluetoothInput()
-            "pick_image" -> pick(11, "image/*")
+            "pick_image" -> if (webPage == "chat") pick(11, "image/*")
+            "pick_file" -> if (webPage == "chat" && topResumed) pick(13, "*/*")
             "remove_image" -> s.removeImage()
             "perception" -> {
                 if (LivePerception.active) stopService(Intent(this, PerceptionService::class.java))
@@ -1197,14 +1151,7 @@ class MainActivity : ComponentActivity() {
         val attachedKey = image?.let { it.name + ":" + it.lastModified() + ":" + it.length() }
             ?: frame?.let { "screen:" + LivePerception.epoch + ":" + it.contentHashCode() }.orEmpty()
         val chatGptProfile = chatGptAuth.profile()
-        val mode = chatMode()
-        val basic = chatGptProfile?.let(::basicModel).orEmpty()
-        val selectedGpt = when (mode) {
-            ChatMode.CHAT -> chatGptProfile?.takeIf {
-                it.replyKind == prefs.getString(ChatMode.BASIC_ACCOUNT, null)
-            }?.let { prefs.getString(ChatMode.BASIC_MODEL, null) }.orEmpty()
-            ChatMode.WORK -> chatGptProfile?.selectedModel.orEmpty()
-        }
+        val selectedGpt = chatGptProfile?.selectedModel.orEmpty()
         val st = org.json.JSONObject()
             .put("type", "state")
             .put("connected", s != null)
@@ -1213,18 +1160,14 @@ class MainActivity : ComponentActivity() {
             .put("generating", s?.generating == true)
             .put("modelIndex", loaded?.index ?: models.selectedItemPosition.coerceIn(catalog.indices))
             .put("modelName", loaded?.let { catalog[it.index].name } ?: "Модель не загружена")
-            .put("chatMode", mode.wire)
-            .put("basicGptModel", basic)
             .put("chatGptConnected", chatGptProfile != null)
-            .put("activeCloud", prefs.getBoolean(mode.cloudActiveKey, false))
+            .put("activeCloud", prefs.getBoolean(ChatMode.WORK.cloudActiveKey, false))
             .put("chatGptAccount", chatGptProfile?.let { it.email.ifBlank { it.name } }.orEmpty())
             .put("chatGptSelected", selectedGpt)
-            .put("chatGptEffort", if (mode == ChatMode.CHAT && selectedGpt.isNotEmpty()) "none"
-                else savedCloudEffort(selectedGpt))
+            .put("chatGptEffort", savedCloudEffort(selectedGpt))
             .put("chatGptStatus", chatGptStatus)
             .put("chatGptUsageStatus", ChatGptPlanner.usageStatus(chatGptProfile?.replyKind))
             .put("chatGptBusy", chatGptBusy)
-            .put("chatGptAgent", prefs.getBoolean("chatgpt_agent", false))
             .put("chatGptModels", org.json.JSONArray(chatGptModels.map {
                 org.json.JSONObject().put("id", it.slug).put("name", it.name)
                     .put("efforts", org.json.JSONArray(it.efforts))
@@ -1251,9 +1194,10 @@ class MainActivity : ComponentActivity() {
             .put("decodeRate", s?.decodeStats?.tokensPerSecond ?: org.json.JSONObject.NULL)
             .put("firstTokenMs", s?.decodeStats?.firstTokenMs ?: org.json.JSONObject.NULL)
             .put("loaded", loaded != null)
-            .put("effort", effort.ordinal)
+            .put("effort", effort.forModel(loaded?.index ?: selected).ordinal)
             .put("vision", loaded?.vision == true)
             .put("attached", image != null)
+            .put("attachmentName", s?.attachedDocument?.name.orEmpty())
             .put("imageKey", attachedKey)
             .put("perception", LivePerception.active)
             .put("perceptionText", if (webPage == "settings" && ::perceptionStatus.isInitialized) perceptionStatus.text.toString() else "")
@@ -1269,6 +1213,8 @@ class MainActivity : ComponentActivity() {
             .put("agentRunning", s?.agentRunning == true)
             .put("agentStep", s?.agentStep.orEmpty())
             .put("phoneMcpStatus", phoneMcpSettings.status)
+            .put("githubStatus", if (webPage == "connectors") mcpConnections.githubStatus else "")
+            .put("customConnectorStatus", if (webPage == "connectors") mcpConnections.customStatus else "")
             .put("partial", s?.partial.orEmpty())
             .put("chatId", s?.chatId.orEmpty())
             .put("chatTitle", s?.chatTitle.orEmpty())
@@ -1679,6 +1625,7 @@ class MainActivity : ComponentActivity() {
         when (request) {
             10 -> { saveSelection(importIndex); service?.selectModel(importIndex, gpu.isChecked, vision.isChecked, uri) }
             11 -> service?.prepareImage(uri)
+            13 -> service?.prepareDocument(uri)
         }
     }
 

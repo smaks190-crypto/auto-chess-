@@ -41,6 +41,44 @@ class NoxNavigationService : AccessibilityService() {
         lifecycle("destroy")
         super.onDestroy()
     }
+    /** A single local frame for a user's explicit screen question. */
+    internal fun readCurrentWindow(output: java.io.File, allowed: () -> Boolean): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 34 || current !== this || !allowed()) return false
+        fun visibleApp(): Pair<Int, String>? {
+            for (window in windows.sortedByDescending { it.layer }) {
+                if (window.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                val pkg = window.root?.packageName?.toString() ?: continue
+                if (pkg == packageName || pkg == "com.android.systemui") continue
+                return window.id to pkg
+            }
+            return null
+        }
+        val (windowId, app) = visibleApp() ?: return false
+        val completed = java.util.concurrent.CompletableFuture<ScreenshotResult?>()
+        fun sameWindow() = current === this && allowed() && visibleApp() == (windowId to app)
+        if (!sameWindow()) return false
+        takeScreenshotOfWindow(windowId, mainExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(screenshot: ScreenshotResult) {
+                if (!completed.complete(screenshot)) screenshot.hardwareBuffer.close()
+            }
+            override fun onFailure(errorCode: Int) { completed.complete(null) }
+        })
+        val screenshot = try {
+            completed.get(2200, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: java.util.concurrent.TimeoutException) {
+            if (!completed.complete(null)) completed.getNow(null)?.hardwareBuffer?.close()
+            return false
+        } ?: return false
+        screenshot.hardwareBuffer.use { buffer ->
+            if (!sameWindow()) return false
+            val bitmap = android.graphics.Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace) ?: return false
+            return try {
+                output.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) } &&
+                    sameWindow()
+            } finally { bitmap.recycle() }
+        }
+    }
+
     companion object {
         private val active = AtomicReference<NoxNavigationService?>()
         internal val uiChanges = UiChangeRelay()

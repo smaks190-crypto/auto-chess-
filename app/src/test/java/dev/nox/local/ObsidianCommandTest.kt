@@ -5,15 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ObsidianCommandTest {
-    @Test fun chatModeAndChatGptLinksOnlyAcceptTheirExactPayloads() {
-        assertEquals("chat", ObsidianCommand.parse("""{"op":"chat_mode","mode":"chat"}""")?.text)
-        assertEquals("work", ObsidianCommand.parse("""{"op":"chat_mode","mode":"work"}""")?.text)
-        assertNull(ObsidianCommand.parse("""{"op":"chat_mode","mode":"auto"}"""))
-        assertNull(ObsidianCommand.parse("""{"op":"chat_mode","mode":true}"""))
-        for (op in listOf("chatgpt_open_chat", "chatgpt_usage")) {
+    @Test fun connectorsAcceptOnlyFixedPayloads() {
+        assertEquals("connectors", ObsidianCommand.parse("""{"op":"page","page":"connectors"}""")?.text)
+        for (op in listOf("phone_mcp_settings", "github_settings", "custom_connector_settings", "pick_file")) {
             assertEquals(op, ObsidianCommand.parse("""{"op":"$op"}""")?.op)
             assertNull(ObsidianCommand.parse("""{"op":"$op","url":"https://example.org"}"""))
         }
+        assertNull(ObsidianCommand.parse("""{"op":"chatgpt_usage"}"""))
+        assertNull(ObsidianCommand.parse("""{"op":"chat_mode","mode":"work"}"""))
     }
 
     @Test fun acceptsOnlyExactTypedCommands() {
@@ -38,9 +37,13 @@ class ObsidianCommandTest {
         assertNull(ObsidianCommand.parse("""{"op":"tts"}"""))
     }
     @Test fun branchCommandsAcceptOnlyExactPositiveMessageIds() {
-        assertEquals(ObsidianCommand("chat_edit",messageId=123), ObsidianCommand.parse("""{"op":"chat_edit","message":"123"}"""))
+        assertEquals(ObsidianCommand("chat_edit",text="Исправлено",messageId=123),
+            ObsidianCommand.parse("""{"op":"chat_edit","message":"123","text":" Исправлено "}"""))
+        assertEquals(ObsidianCommand("chat_branch",messageId=123),
+            ObsidianCommand.parse("""{"op":"chat_branch","message":"123"}"""))
         assertEquals(ObsidianCommand("chat_regenerate",messageId=9), ObsidianCommand.parse("""{"op":"chat_regenerate","message":"9"}"""))
-        for (bad in listOf("""{"op":"chat_edit","message":1}""", """{"op":"chat_regenerate","message":"0"}""",
+        for (bad in listOf("""{"op":"chat_edit","message":"1"}""", """{"op":"chat_edit","message":"1","text":" "}""",
+            """{"op":"chat_edit","message":1,"text":"ok"}""", """{"op":"chat_regenerate","message":"0"}""",
             """{"op":"chat_edit","message":"-1"}""", """{"op":"chat_edit","message":"9999999999999999999"}""",
             """{"op":"chat_regenerate","message":"9","agent":true}"""))
             assertNull(ObsidianCommand.parse(bad))

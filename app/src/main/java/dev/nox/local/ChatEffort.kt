@@ -2,6 +2,8 @@ package dev.nox.local
 
 internal enum class ChatEffort(val label: String) {
     AUTO("Авто"), FAST("Быстро"), STANDARD("Стандарт"), DEEP("Глубоко");
+    fun forModel(index: Int?): ChatEffort = if (index in listOf(1, 2) && this == STANDARD) DEEP else this
+
     fun budget(command: String, image: Boolean): Int = when (this) {
         AUTO -> ChatResponsePolicy.autoThinking(command, image)
         FAST -> 0

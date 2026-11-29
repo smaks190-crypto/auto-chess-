@@ -57,6 +57,9 @@ internal class AndroidAgentTools(
     private var activeUiBudget: UiOperationBudget? = null
     private val apps = mutableMapOf<String, String>()
     private var snapshot: Screen? = null
+    private var cloudClickIds = emptySet<String>()
+    private var cloudDecision: AgentDecision.Tool? = null
+    private var cloudCorrection = ""
     private var calcPlan: CalcPlanPermit? = null
     private var expectedLaunch: String? = null
     private val grantPrefs = context.getSharedPreferences("nox_agent_grants", Context.MODE_PRIVATE)
@@ -248,9 +251,10 @@ internal class AndroidAgentTools(
         identity.description, editable, enabled)
     private fun Screen.effectFrame(seq: Long) = EffectFrame(seq, pkg, window, nodes.map { it.effectNode() })
 
-    private fun goalObservation(screen: Screen) = GoalObservation(goal.sequence(), screen.pkg,
-        screen.nodes.map { GoalNode(it.resource, it.label, it.id, it.hint,
-            it.identity.description.orEmpty(), it.kind, it.enabled, it.clickable, it.editable, it.identity.text) })
+    private fun Node.goalNode() = GoalNode(resource, label, id, hint, identity.description.orEmpty(),
+        kind, enabled, clickable, editable, identity.text)
+    private fun goalObservation(screen: Screen) =
+        GoalObservation(goal.sequence(), screen.pkg, screen.nodes.map { it.goalNode() })
     private fun describeGoal(screen: Screen): String = screen.describe() +
         (goal.hint(goalObservation(screen))?.let { "\n" + it } ?: "")
 
@@ -402,22 +406,19 @@ internal class AndroidAgentTools(
     /** A capability projection for GPT. Raw screen contents and arbitrary app inventory stay on device. */
     fun cloudObservation(): String {
         val screen = snapshot
-        val calculator = "com.sec.android.app.popupcalculator"
-        val resourcePrefix = "$calculator:id/calc_keypad_btn_"
-        val safeCalculatorKeys = (0..9).map { "0$it" }.toSet() + setOf("add", "sub", "equal", "clear")
+        val clicks = if (screen == null) emptyMap() else cloudClickRoles(screen.pkg, screen.nodes.map { it.goalNode() })
+        cloudClickIds = clicks.keys
         return buildString {
-            if (goal.arithmetic && calculator in apps) appendLine("Известный калькулятор: $calculator")
+            if (goal.arithmetic && CLOUD_CALCULATOR_PACKAGE in apps)
+                appendLine("Калькулятор найден: $CLOUD_CALCULATOR_PACKAGE")
+            if (CLOUD_AVITO_PACKAGE in apps) appendLine("Авито найден: $CLOUD_AVITO_PACKAGE")
+            if (cloudCorrection.isNotEmpty()) appendLine(cloudCorrection)
             if (screen == null) {
                 appendLine("Свежего наблюдения нет.")
+            } else if (clicks.isEmpty()) {
+                appendLine("Свежий экран получен. Доступных для GPT нажатий нет.")
             } else {
-                for (node in screen.nodes) {
-                    if (!node.enabled || !node.clickable || node.editable) continue
-                    val key = node.resource.removePrefix(resourcePrefix)
-                    append(node.id)
-                    if (screen.pkg == calculator && node.resource.startsWith(resourcePrefix) &&
-                        key in safeCalculatorKeys) append(" · ").append(key)
-                    appendLine()
-                }
+                clicks.forEach { (id, role) -> appendLine("click $id · $role") }
             }
         }
     }
@@ -429,12 +430,14 @@ internal class AndroidAgentTools(
 
     fun verifyCloudDecision(anchor: Pair<String, Int>?, decision: AgentDecision) {
         checkActive()
+        cloudDecision = null
         if (decision !is AgentDecision.Tool || decision.name in setOf("apps", "observe")) return
         if (anchor == null || cloudWindowAnchor() != anchor)
             throw AgentDenied("Экран изменился за время планирования. Действие не выполнено.")
-        val saved = snapshot ?: return
-        if (ui { readScreen() } != saved)
+        val saved = snapshot
+        if (saved != null && ui { readScreen() } != saved)
             throw AgentDenied("Экран изменился за время планирования. Действие не выполнено.")
+        cloudDecision = decision
     }
 
     private fun observe(): String {
@@ -873,6 +876,15 @@ internal class AndroidAgentTools(
     fun execute(action: AgentDecision.Tool): ToolOutcome {
         checkActive()
         if (action.name in setOf("apps", "observe")) return executeAllowed(action)
+        val fromCloud = action === cloudDecision
+        if (fromCloud) {
+            cloudDecision = null
+            if (action.name == "click" && action.arg !in cloudClickIds) {
+                cloudCorrection = "Предыдущее нажатие не выполнено: ID не был доступен для click."
+                return ToolOutcome.RejectedBeforeAction(
+                    "UNSUPPORTED_NODE: нажатие не выполнено. GPT может выбирать только обозначенные элементы свежего экрана.")
+            }
+        }
         // Writing the intent on the worker before final local guards makes a crash conservative.
         // A restored pending action is never replayed, even if it actually stopped at a guard.
         beforeMutation()
@@ -880,6 +892,10 @@ internal class AndroidAgentTools(
         val prefix = if (action.name == "click" && result is ToolOutcome.Ok && goal.exactArithmetic)
             snapshot?.let { goal.recoveryPrefix(goalObservation(it)) } else null
         mutationObserved(action, result, prefix)
+        if (fromCloud) {
+            cloudCorrection = if (result is ToolOutcome.RejectedBeforeAction)
+                "Предыдущее действие отклонено до выполнения. Выбери другой допустимый шаг." else ""
+        }
         return result
     }
 

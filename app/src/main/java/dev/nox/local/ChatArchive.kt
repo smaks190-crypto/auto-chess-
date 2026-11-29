@@ -143,6 +143,20 @@ internal class ChatArchive(context: Context) : SQLiteOpenHelper(context, "nox_ch
         val empty = db.rawQuery("SELECT 1 FROM messages WHERE chat_id=? LIMIT 1", arrayOf(current)).use { !it.moveToFirst() }
         if (empty) current else create(db)
     }
+    fun snapshotBranch(source: String, selectedId: Long): String? = transaction { db ->
+        if (active(db) != source) return@transaction null
+        val title = db.rawQuery("SELECT chats.title FROM chats JOIN messages ON chats.id=messages.chat_id WHERE chats.id=? AND messages.id=? AND messages.is_user=0 AND messages.state='complete'",
+            arrayOf(source, selectedId.toString())).use { if (it.moveToFirst()) it.getString(0) else null }
+            ?: return@transaction null
+        val next = create(db)
+        db.execSQL("INSERT INTO messages(chat_id,is_user,text,state,created,kind,elapsed_ms) SELECT ?,is_user,text,state,created,kind,elapsed_ms FROM messages WHERE chat_id=? AND id<=? ORDER BY id",
+            arrayOf<Any>(next, source, selectedId))
+        db.update("chats", ContentValues().apply {
+            put("parent_chat_id", source); put("fork_message_id", selectedId)
+            put("title", ("Ветка: " + title).take(60))
+        }, "id=?", arrayOf(next))
+        next
+    }
     fun open(id: String): String = transaction { db -> select(db, id); id }
     fun clear(id: String) = transaction { db ->
         check(active(db) == id)

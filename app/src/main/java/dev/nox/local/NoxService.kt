@@ -422,6 +422,8 @@ class NoxService : Service() {
     internal var partial = ""
         private set
     internal var attachedImage: File? = null
+    internal var attachedDocument: ChatDocument? = null
+        private set
         private set
     internal data class ActionEntry(
         val id: Long, val title: String, val detail: String, val state: String, val canResume: Boolean
@@ -479,12 +481,10 @@ class NoxService : Service() {
 
     internal fun resumeAction(id: Long): Boolean {
         if (id <= 0L || destroyed || busy || !historyReady || !unlocked() ||
-            !MainActivity.isOnScreen || attachedImage != null) return false
+            !MainActivity.isOnScreen || attachedImage != null || attachedDocument != null) return false
         val saved = runCatching { taskJournal.reopen(id, chatId) }.getOrNull() ?: return false
-        val needsCloud = saved.calculatorPrefix == null && saved.preferCloud
-        if (!unlocked() || !MainActivity.isOnScreen || (needsCloud && !chatGptAgentEnabled())) {
-            val detail = if (needsCloud && !chatGptAgentEnabled()) "Для возобновления включи планирование через ChatGPT."
-                else "Задача ожидает открытого чата Нокс."
+        if (!unlocked() || !MainActivity.isOnScreen) {
+            val detail = "Задача ожидает открытого чата Нокс."
             runCatching { taskJournal.finish(id, detail, "interrupted") }
             loadTaskEntries()
             publish()
@@ -614,7 +614,7 @@ class NoxService : Service() {
             if (activeSpeech != null || speaking) stopSpeech()
             visibleLimit = ChatArchive.PAGE
             loadChat(select())
-            attachedImage?.delete(); attachedImage = null
+            clearAttachment()
             agentEvents.clear()
             assistantReply = ""
             assistantResultVisible = false
@@ -626,13 +626,20 @@ class NoxService : Service() {
         }
         publish()
     }
+    internal fun branchSnapshot(selectedId: Long): Boolean {
+        if (!historyReady || busy || !unlocked() || history.none { it.id == selectedId && !it.user && it.state == "complete" }) return false
+        val source = chatId
+        changeChat { chatArchive.snapshotBranch(source, selectedId) ?: source }
+        return chatId != source
+    }
+
     /** Editing/regeneration never enters the device or native-tool router. */
     internal fun branchReply(expectedChat: String, selectedId: Long, replacement: String?, effort: ChatEffort): Boolean {
         if (!historyReady || busy || destroyed || !unlocked() || chatId != expectedChat) return false
         val useCloud = cloudChatSelected()
         val cloud = if (useCloud) selectedCloudModel() ?: return false else null
         if (!useCloud && loaded == null) return false
-        if (attachedImage != null || history.none { it.id == selectedId }) return false
+        if (attachedImage != null || attachedDocument != null || history.none { it.id == selectedId }) return false
         if (listening) stopListening()
         if (activeSpeech != null || speaking) stopSpeech()
         val next = runCatching { chatArchive.branch(expectedChat, selectedId, replacement) }
@@ -1435,11 +1442,39 @@ class NoxService : Service() {
                 bitmap.recycle()
             }
             file.absolutePath
-        }, { attachedImage = File(it); status = "Изображение прикреплено" })
+        }, {
+            attachedDocument = null
+            attachedImage = File(it)
+            status = "Изображение прикреплено"
+        })
+    }
+
+    internal fun prepareDocument(uri: Uri) {
+        if (contentResolver.getType(uri).orEmpty().startsWith("image/")) {
+            prepareImage(uri)
+            return
+        }
+        var document: ChatDocument? = null
+        runWork("Читаю файл…", {
+            document = ChatDocument.read(contentResolver, uri)
+            "Файл прикреплён"
+        }, {
+            if (unlocked()) {
+                clearAttachment()
+                attachedDocument = document
+                status = it
+            }
+        })
+    }
+
+    private fun clearAttachment() {
+        attachedImage?.delete()
+        attachedImage = null
+        attachedDocument = null
     }
 
     internal fun removeImage() {
-        if (!busy) { attachedImage?.delete(); attachedImage = null; publish() }
+        if (!busy) { clearAttachment(); publish() }
     }
 
     internal var assistantRequestId = 0L
@@ -1595,40 +1630,27 @@ class NoxService : Service() {
             command.isBlank() || command.length > 2000) return null
         assistantReply = ""
         val id = ++assistantRequestId
-        val effort = runCatching { ChatEffort.valueOf(uiPrefs.getString(chatMode().localEffortKey, null)
-            ?: uiPrefs.getString("chat_effort", "AUTO") ?: "AUTO") }.getOrDefault(ChatEffort.AUTO)
-        ask(command, speak = speak, thinkingBudget = effort.budget(command, false), inPlace = true, prepareAgent = prepareAgent)
+        val effort = runCatching { ChatEffort.valueOf(uiPrefs.getString(ChatMode.WORK.localEffortKey, "AUTO") ?: "AUTO") }.getOrDefault(ChatEffort.AUTO)
+        ask(command, speak = speak, thinkingBudget = effort.forModel(loaded?.index).budget(command, false), inPlace = true, prepareAgent = prepareAgent)
         return id
     }
 
     private val uiPrefs by lazy { getSharedPreferences("nox_ui", MODE_PRIVATE) }
-    private fun chatGptAgentEnabled() = uiPrefs.getBoolean("chatgpt_agent", false)
-    private fun chatMode() = ChatMode.fromPreference(uiPrefs.getString(ChatMode.PREF, null),
-        uiPrefs.getBoolean(ChatMode.WORK.cloudActiveKey, false))
-    internal fun cloudChatSelected() = uiPrefs.getBoolean(chatMode().cloudActiveKey, false)
+    internal fun cloudChatSelected() = uiPrefs.getBoolean(ChatMode.WORK.cloudActiveKey, false)
 
     private data class CloudModel(val slug: String, val effort: String, val replyKind: String)
 
     private fun selectedCloudModel(): CloudModel? {
         val account = ChatGptAuth.get(this).profile() ?: return null
-        return when (chatMode()) {
-            ChatMode.CHAT -> {
-                if (uiPrefs.getString(ChatMode.BASIC_ACCOUNT, null) != account.replyKind) return null
-                val slug = uiPrefs.getString(ChatMode.BASIC_MODEL, null)?.takeIf(String::isNotBlank) ?: return null
-                CloudModel(slug, "none", account.replyKind)
-            }
-            ChatMode.WORK -> {
-                val slug = account.selectedModel.takeIf(String::isNotBlank) ?: return null
-                val effort = uiPrefs.getString("chatgpt_effort_$slug", "auto")?.takeIf { it in ChatMode.workEfforts }
-                CloudModel(slug, effort ?: "auto", account.replyKind)
-            }
-        }
+        val slug = account.selectedModel.takeIf(String::isNotBlank) ?: return null
+        val effort = uiPrefs.getString("chatgpt_effort_$slug", "auto")?.takeIf { it in ChatMode.workEfforts }
+        return CloudModel(slug, effort ?: "auto", account.replyKind)
     }
 
-    private fun generateCloudChat(request: String, cloud: CloudModel, context: List<ContextTurn>, stop: () -> Boolean): String {
+    private fun generateCloudChat(request: String, cloud: CloudModel, context: List<ContextTurn>, stop: () -> Boolean, document: ChatDocument? = null): String {
         var lastUpdate = 0L
         val previous = ConversationContext.cloudPrevious(context, cloud.replyKind)
-        return ChatGptPlanner(applicationContext).chat(request, cloud.slug, cloud.effort, stop, previous) { partial ->
+        return ChatGptPlanner(applicationContext).chat(request, cloud.slug, cloud.effort, stop, previous, document) { partial ->
             val now = SystemClock.elapsedRealtime()
             if (now - lastUpdate >= 80L) {
                 lastUpdate = now
@@ -1638,7 +1660,7 @@ class NoxService : Service() {
     }
 
     internal fun canPlanWithChatGpt(command: String): Boolean =
-        cloudChatSelected() && chatGptAgentEnabled() && selectedCloudModel() != null &&
+        cloudChatSelected() && selectedCloudModel() != null &&
             (GoalState(command).exactArithmetic || RequestRouter.route(command, false) { "" } == RequestMode.AGENT)
 
     private fun waitForPlannerNetwork(stop: () -> Boolean) {
@@ -1667,7 +1689,8 @@ class NoxService : Service() {
     internal fun ask(command: String, image: File? = null, speak: Boolean = false, deep: Boolean = false,
                      thinkingBudget: Int = if (deep) 1024 else 0, forceAgent: Boolean = false,
                      inPlace: Boolean = false, prepareAgent: (() -> Boolean)? = null,
-                     resumedActionId: Long? = null, resumedCloud: Boolean? = null) {
+                     resumedActionId: Long? = null, resumedCloud: Boolean? = null,
+                     document: ChatDocument? = null) {
         val text = command.trim()
         if (text.isEmpty() || busy || destroyed || !unlocked()) {
             if (resumedActionId != null) finishAction("Задача ожидает открытого чата Нокс.", "interrupted")
@@ -1685,7 +1708,9 @@ class NoxService : Service() {
         // Preserve the existing smaller agent context; only current request authorizes actions.
         val previous = ConversationContext.previous(context.takeLast(4), 1400)
         val voiceToken = voiceEpoch
-        if (resumedActionId == null && !appendHistory(Turn(true, text))) return
+        val userLine = document?.let { "$text\nФайл: ${it.name}" } ?: text
+        if (resumedActionId == null && !appendHistory(Turn(true, userLine))) return
+        if (document != null) attachedDocument = null
         pendingHistoryResponse = true
         partial = ""; elapsedMs = null; decodeStats = null
         val taskChat = chatId
@@ -1715,13 +1740,13 @@ class NoxService : Service() {
             finishAction(detail, actionState)
             complete(answer, say, kind, durationMs)
         }
-        if (image == null) ExtraTools.parse(text)?.let { extra ->
+        if (image == null && document == null) ExtraTools.parse(text)?.let { extra ->
             runExtra(extra, restricted = false, allowed = { unlocked() }) { answer, duration ->
                 finishRequest(answer, speak && voiceToken == voiceEpoch, durationMs = duration)
             }
             return
         }
-        if (image == null) NativeCommands.parse(text)?.let { native ->
+        if (image == null && document == null) NativeCommands.parse(text)?.let { native ->
             generationStop = GenerationStop.NONE
             generating = true
             val result = NativeDeviceTools.execute(this, native, unlocked = true) { !destroyed && !generationCancelled && unlocked() }
@@ -1730,11 +1755,11 @@ class NoxService : Service() {
             })
             return
         }
-        if (LockedAssistantPolicy.cancelTimerRequested(text)) {
+        if (document == null && LockedAssistantPolicy.cancelTimerRequested(text)) {
             finishRequest(SystemClockTimer.showTimers(this) { !destroyed && unlocked() }, speak)
             return
         }
-        if (LockedAssistantPolicy.timerRequested(text)) {
+        if (document == null && LockedAssistantPolicy.timerRequested(text)) {
             val seconds = LockedAssistantPolicy.timerSeconds(text)
             if (seconds == null) {
                 finishRequest("Укажи точное время таймера от одной секунды до одного часа.", speak)
@@ -1752,11 +1777,11 @@ class NoxService : Service() {
             finishRequest(it, speak)
             return
         }
-        val screenPrompt = AssistantVoiceCommand.screenAnalysisPrompt(text)
+        val screenPrompt = if (document == null && image == null) AssistantVoiceCommand.screenAnalysisPrompt(text) else null
         val screenRequest = screenPrompt != null
         val useCloud = resumedCloud ?: cloudChatSelected()
-        if (useCloud && (screenRequest || image != null)) {
-            finishRequest("Для работы с изображением или экраном выбери локальную модель в чате.", speak)
+        if (useCloud && image != null) {
+            finishRequest("Для работы с изображением выбери локальную модель с поддержкой зрения.", speak)
             return
         }
         val captureEpoch = LivePerception.epoch
@@ -1764,9 +1789,9 @@ class NoxService : Service() {
             LivePerception.buffer.snapshot(SystemClock.elapsedRealtime()).frame else null
         if (screenRequest) {
             val refusal = when {
-                loaded?.vision != true -> "Для анализа экрана запусти модель с поддержкой изображений."
-                screenFrame == null || !LivePerception.active || LivePerception.epoch != captureEpoch ->
-                    "Свежий кадр недоступен. В чате нажми «Экран», разреши захват Android и повтори запрос."
+                loaded?.vision != true -> "Для анализа экрана запусти локальную модель с поддержкой изображений."
+                screenFrame == null && NoxNavigationService.current == null ->
+                    "Для анализа экрана включи службу навигации Нокс в специальных возможностях Android."
                 else -> null
             }
             if (refusal != null) {
@@ -1777,15 +1802,11 @@ class NoxService : Service() {
             }
         }
         val originalGoal = GoalState(text)
-        val deterministic = !screenRequest && image == null && originalGoal.requiresNoModel
+        val deterministic = !screenRequest && image == null && document == null && originalGoal.requiresNoModel
         val preferCloud = useCloud && !screenRequest && image == null && !deterministic
-        val explicitAgent = !screenRequest && image == null &&
+        val explicitAgent = !screenRequest && image == null && document == null &&
             (forceAgent || (preferCloud && originalGoal.exactArithmetic) ||
                 RequestRouter.route(text, false) { "" } == RequestMode.AGENT)
-        if (preferCloud && explicitAgent && !chatGptAgentEnabled()) {
-            finishRequest("Включи «GPT для поручений» в настройках Нокса, чтобы GPT мог планировать действия.", speak)
-            return
-        }
         val cloud = if (preferCloud) selectedCloudModel() else null
         if (preferCloud && cloud == null) {
             finishRequest("Подключи ChatGPT и выбери доступную модель в чате.", speak)
@@ -1810,7 +1831,9 @@ class NoxService : Service() {
             finishRequest(if (config == null) "Локальный файл модели не найден. Открой «Модели» в чате." else "Выбранная модель не поддерживает изображения.", speak)
             return
         }
-        val prompt = if (RequestRouter.standaloneChat(text)) text else ConversationContext.build(text, context)
+        val modelInput = document?.prompt(text) ?: text
+        val prompt = if (document != null) ConversationContext.previous(context, 1600) + "\n\n" + modelInput
+            else if (RequestRouter.standaloneChat(text)) text else ConversationContext.build(text, context)
         var lastUpdate = 0L
         var replyKind = "other"
         generationStop = GenerationStop.NONE
@@ -1830,9 +1853,10 @@ class NoxService : Service() {
             val start = SystemClock.elapsedRealtime()
             val deadline = SystemClock.elapsedRealtime() + 240_000L
             val stop = { destroyed || generationCancelled || SystemClock.elapsedRealtime() >= deadline ||
-                (cloud != null && (!unlocked() || (explicitAgent && !chatGptAgentEnabled()))) ||
+                (cloud != null && !unlocked()) ||
                 (inPlace && !AssistantVoiceCommand.canRunAgent(AssistantHandoff.active(this), unlocked())) ||
-                (screenRequest && (!unlocked() || !LivePerception.active || LivePerception.epoch != captureEpoch)) }
+                (screenRequest && (!unlocked() || (screenFrame != null &&
+                    (!LivePerception.active || LivePerception.epoch != captureEpoch)))) }
             if (lazyConfig != null) {
                 val loadAllowed = { !stop() && unlocked() }
                 check(loadAllowed()) { "Загрузка модели отменена." }
@@ -1852,16 +1876,22 @@ class NoxService : Service() {
                 }
             }
             val routeStart = SystemClock.elapsedRealtime()
-            val mode = if (deterministic || explicitAgent) RequestMode.AGENT else if (screenRequest || cloud != null) RequestMode.CHAT else RequestRouter.route(text, image != null) { classificationPrompt ->
+            val mode = if (deterministic || explicitAgent) RequestMode.AGENT else if (screenRequest || cloud != null || document != null) RequestMode.CHAT else RequestRouter.route(text, image != null) { classificationPrompt ->
                 model.classifyRequest(classificationPrompt, stop)
             }
             android.util.Log.i("NoxLatency", "route=$mode elapsedMs=" + (SystemClock.elapsedRealtime() - routeStart))
             val response = if (stop()) "Задача отменена." else if (screenRequest) {
                 val file = File.createTempFile("screen-question-", ".jpg", cacheDir)
                 try {
-                    file.writeBytes(requireNotNull(screenFrame))
-                    val result = model.chat(requireNotNull(screenPrompt), file, false, stop) {}
-                    if (stop()) "Анализ отменён: захват завершён." else result
+                    val captured = if (screenFrame != null) { file.writeBytes(screenFrame); true }
+                        else runCatching { NoxNavigationService.current?.readCurrentWindow(file) {
+                            !stop() && unlocked()
+                        } == true }.getOrDefault(false)
+                    if (!captured) "Свежий кадр приложения недоступен. Спроси об экране из панели Нокса поверх открытого приложения."
+                    else {
+                        val result = model.chat(requireNotNull(screenPrompt), file, false, stop) {}
+                        if (stop()) "Анализ экрана отменён." else result
+                    }
                 } finally { file.delete() }
             } else if (mode == RequestMode.AGENT &&
                 inPlace && !(prepareAgent?.invoke() ?: MainActivity.isOnScreen)) {
@@ -1995,8 +2025,8 @@ class NoxService : Service() {
                     }
                 } else model.withAgentPlanner(stop, shortDecisions = goal.arithmetic, block = executeGoal)
             } else if (cloud != null) {
-                generateCloudChat(text, cloud, context, stop).also {
-                    if (it.isNotBlank() && !stop()) replyKind = cloud.replyKind
+                generateCloudChat(text, cloud, context, stop, document).also {
+                    if (document == null && it.isNotBlank() && !stop()) replyKind = cloud.replyKind
                 }
             } else {
                 val result = model.chat(if (inPlace) "Ответь на запрос текстом. Не заявляй о выполнении внешних действий или поиске, которых не было.\n" + prompt else prompt, image, thinkingBudget > 0, stop, thinkingBudget = thinkingBudget, request = text) { chunk ->
@@ -2006,7 +2036,7 @@ class NoxService : Service() {
                     main.post { updatePartial(chunk) }
                 }
             }
-                if (image == null && !stop() && result.isNotBlank()) replyKind = "chat"
+                if (image == null && document == null && !stop() && result.isNotBlank()) replyKind = "chat"
                 result
             }
             val elapsed = SystemClock.elapsedRealtime() - start

@@ -26,7 +26,8 @@ class ChatGptPlannerTest {
         assertNull(ChatMode.CHAT.cloudEffort(models[0], "auto"))
         assertEquals("high", ChatMode.WORK.cloudEffort(models[0], "high"))
         assertNull(ChatMode.WORK.cloudEffort(models[0], "medium"))
-        assertNull(ChatMode.WORK.cloudEffort(models[2], "none"))
+        assertEquals("none", ChatMode.WORK.cloudEffort(models[2], "none"))
+        assertEquals("xhigh", ChatMode.WORK.cloudEffort(ChatGptModel("advanced", "Advanced", listOf("xhigh")), "xhigh"))
         assertEquals("auto", ChatMode.WORK.cloudEffort(models[2], "auto"))
     }
 
