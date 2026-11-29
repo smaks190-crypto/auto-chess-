@@ -111,6 +111,23 @@
 @media(prefers-reduced-motion:reduce){.monitorCard .line i,.foldArrow,.settingsFold summary>svg{transition:none}}
 .reduced .monitorCard .line i,.reduced .foldArrow,.reduced .settingsFold summary>svg{transition:none}
 
+
+/* Shared graphite surfaces, restrained light and compact navigation. */
+:root{--bg:#101115;--panel:#191b21;--raised:#23262e;--edge:#343741;--muted:#b2b4c0;--accent:#c3b4ff}
+.top{padding:8px 16px;background:var(--bg)}
+.iconbtn{background:transparent;border-color:transparent;min-height:44px;min-width:44px}
+.hero{margin:22px 0 14px}.hero h1,.sectionhead h1{font-weight:580}
+.quickgrid{gap:0 14px}.quick{padding:8px 0;border:0;border-bottom:1px solid var(--edge);border-radius:0;background:transparent}
+.msg.user{background:#262833;border-color:transparent}.msgtext{line-height:1.55}
+.composer{background:linear-gradient(160deg,#262831,#1b1d23);border-radius:18px}
+.nav{padding:4px 10px calc(4px + env(safe-area-inset-bottom));background:var(--bg)}
+.nav button{flex-direction:row;justify-content:center;gap:6px;min-height:44px;font-size:11px}
+.nav button.active{background:#252531}.nav button.active:before{display:none}
+#actionList .card,.settingsGroup{border:0;border-bottom:1px solid var(--edge);border-radius:0;background:transparent;box-shadow:none;margin:0;padding:14px 2px}
+.settingsGroup summary{min-height:44px}.monitorCard summary{gap:8px}.monitorCard summary h3{flex:1}
+.monitorCard:not([open]) summary{margin-bottom:0}.metric{background:#191b21}
+#chatHistory .btn,.sheet .btn{border-radius:12px}.sheet{background:linear-gradient(160deg,#23252d,#17181e)}
+@media(prefers-reduced-motion:reduce){.msg,.composer:after,.matrixOrb{animation:none!important}}
 </style></head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -121,9 +138,9 @@
 <section id="screen-chat" class="screen chat" aria-label="Чат"><div class="scrollchat" id="feed"><div id="welcome"><div class="eyebrow"><span class="dot"></span> ОБСИДИАН / ЛОКАЛЬНЫЙ АССИСТЕНТ</div><div class="hero"><h1>С чего <em>начнём?</em></h1><p>Спроси, покажи или поручи действие. Твоя модель работает на устройстве.</p></div><div class="quickgrid"><button class="quick" data-prompt="Покажи состояние системы"><svg><use href="#i-chip"/></svg><span>Статус системы</span></button><button class="quick" data-prompt="Посмотри на экран"><svg><use href="#i-eye"/></svg><span>Посмотреть экран</span></button><button class="quick" data-prompt="Открой калькулятор" data-agent="true"><svg><use href="#i-act"/></svg><span>Действие агента</span></button><button class="quick" data-voice><svg><use href="#i-mic"/></svg><span>Голосовой режим</span></button></div></div><div class="smallNote" id="chatTitle" hidden></div><button class="btn full" id="chatOlder" hidden>Загрузить предыдущие сообщения</button><div id="messages" aria-live="polite"></div><div class="think" id="thinking" hidden><span class="thinkgrid"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i></span> <span id="thinkingLabel">Обработка запроса</span> <button id="cancel" aria-label="Остановить" class="tiny"><svg><use href="#i-stop"/></svg></button></div></div>
 <div class="composerArea"><button class="tiny" id="attachmentChip" hidden style="margin:0 0 6px 3px"><img id="attachmentPreview" alt="" hidden style="width:36px;height:36px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:6px">Изображение прикреплено · убрать</button><button class="tiny" id="chatScreenContext" style="margin:0 0 6px 3px"><svg><use href="#i-screen"/></svg> Экран</button><button class="tiny" id="chatStopCapture" hidden style="margin:0 0 6px 3px">Остановить захват</button><div class="composer" id="composer"><div id="dictationStatus" class="dictationStatus" role="status" hidden>Слушаю…</div><textarea id="prompt" rows="1" placeholder="Поручи что-нибудь N.O.X…" aria-label="Сообщение"></textarea><div class="controls"><button class="round" id="attach" aria-label="Добавить изображение"><svg><use href="#i-plus"/></svg></button><button class="chip" id="mode" aria-pressed="false" aria-label="Автоматический выбор маршрута"><svg><use href="#i-act"/></svg><span>Чат</span></button><button class="chip active" id="effortBtn"><svg><use href="#i-bolt"/></svg><span id="effortLabel">Авто</span><svg><use href="#i-down"/></svg></button><button class="round" id="dictationMic" data-voice aria-label="Голос"><svg><use href="#i-mic"/></svg></button><button class="round" id="dictationStop" aria-label="Остановить диктовку" hidden><svg><use href="#i-stop"/></svg></button><button class="round" id="dictationCancel" aria-label="Отменить диктовку" hidden><svg><use href="#i-close"/></svg></button><button class="round send" id="send" aria-label="Отправить" disabled><svg><use href="#i-send"/></svg></button></div><canvas id="dictationWave" aria-hidden="true" hidden></canvas></div></div></section>
 
-<section id="screen-actions" class="screen" aria-label="Действия" hidden><div class="sectionhead"><div><h1>Действия</h1><p>Подтверждение и доказательства</p></div><span class="tag" id="actionCount">0 В ОЧЕРЕДИ</span></div><div class="filter" id="filters"><button data-filter="all" class="active">Все</button><button data-filter="running">Выполняется</button><button data-filter="verified">Проверено</button><button data-filter="failed">Ошибки</button></div><div id="actionList" tabindex="-1"></div><button id="stopTask" class="btn full" style="margin-top:14px" disabled><svg><use href="#i-stop"/></svg>Остановить задачу</button><button id="grants" class="btn full" style="margin-top:8px"><svg><use href="#i-lock"/></svg>Разрешения агента</button></section>
+<section id="screen-actions" class="screen" aria-label="Действия" hidden><div class="sectionhead"><div><h1>Действия</h1><p>Ход задач и результаты</p></div><span class="tag" id="actionCount">0 В ОЧЕРЕДИ</span></div><div class="filter" id="filters"><button data-filter="all" class="active">Все</button><button data-filter="running">Выполняется</button><button data-filter="verified">Проверено</button><button data-filter="failed">Ошибки</button></div><div id="actionList" tabindex="-1"></div><button id="stopTask" class="btn full" style="margin-top:14px" disabled><svg><use href="#i-stop"/></svg>Остановить задачу</button><button id="grants" class="btn full" style="margin-top:8px"><svg><use href="#i-lock"/></svg>Разрешения агента</button></section>
 <section id="screen-settings" class="screen settingsScreen" aria-label="Настройки" hidden>
-<div class="sectionhead"><div><h1>Настройки</h1><p>Ядро, устройство и разрешения</p></div><span class="tag">LOCAL</span></div>
+<div class="sectionhead"><div><h1>Настройки</h1></div></div>
 
 <div class="card modelCard">
  <div class="modelrow"><div class="mark"><svg><use href="#i-chip"/></svg></div><div><h3 id="loadedModel">Модель не подключена</h3><p id="modelDetails">Подключение к ядру</p></div><span class="dot" id="modelReadyDot"></span></div>
@@ -140,8 +157,8 @@
  </details>
 </div>
 
-<div class="card monitorCard">
- <div class="cardhead"><h3>Ресурсы устройства</h3><span class="tag" id="metricsStatus">ОЖИДАНИЕ</span></div>
+<details class="card monitorCard settingsGroup">
+ <summary class="cardhead"><h3>Ресурсы устройства</h3><span class="tag" id="metricsStatus">ОЖИДАНИЕ</span><svg class="foldArrow"><use href="#i-down"/></svg></summary>
  <div class="metrics">
   <div class="metric"><small>RAM телефона</small><b id="ramMetric">—</b><div class="line" role="presentation"><i id="ramBar"></i></div><small class="metricHint" id="ramHint">Доступная память Android</small></div>
   <div class="metric"><small>CPU · N.O.X</small><b id="cpuMetric">—</b><div class="line"><i id="cpuBar"></i></div><small class="metricHint" id="cpuHint">Процесс, не весь телефон</small></div>
@@ -152,7 +169,7 @@
  </div>
  <div class="rowline compactLine"><strong>Тепловое состояние</strong><span id="thermalMetric">—</span></div>
  <p id="metricsNote" class="smallNote">Данные обновляются каждые 2 секунды на этом экране. Скорость — по завершённому ответу чата.</p>
-</div>
+</details>
 
 <details class="card settingsGroup"><summary><div class="settingsTitle"><svg><use href="#i-mic"/></svg><div><h3>Голос и звук</h3><small>Диктовка, фоновый голос и Bluetooth</small></div></div><svg class="foldArrow"><use href="#i-down"/></svg></summary>
  <div class="rowline"><div><strong>Фоновый голос</strong><small>Программный детектор имени «Нокс» · микрофон в фоне</small></div><button class="switch" role="switch" id="bgToggle" aria-label="Фоновый голос" aria-checked="false"></button></div>
