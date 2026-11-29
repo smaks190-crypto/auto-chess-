@@ -11,6 +11,13 @@ class AssistantVoiceCommandTest {
             assertFalse(text, AssistantVoiceCommand.isScreenRequest(text))
     }
 
+    @Test fun gameQuestionsUseSpecificVisualPrompts() {
+        assertTrue(AssistantVoiceCommand.screenAnalysisPrompt("Нокс, оцени магазин!")!!.contains("бюджета"))
+        assertTrue(AssistantVoiceCommand.screenAnalysisPrompt("Что выбрать в Magic Chess?")!!.contains("эмблем"))
+        assertTrue(AssistantVoiceCommand.isScreenRequest("Какие действия доступны на экране?"))
+        assertNull(AssistantVoiceCommand.screenAnalysisPrompt("Оцени магазин и купи героя"))
+    }
+
     @Test fun routeToChatOnlyForForegroundUnlockedNox() {
         assertTrue(AssistantVoiceCommand.useChat(true, true, true, false, true, true))
         assertTrue(AssistantVoiceCommand.useChat(true, true, true, true, true, true))
