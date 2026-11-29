@@ -28,6 +28,17 @@ class ChatGptPlannerTest {
         }
     }
 
+    @Test fun largeCatalogMayHaveVisibleModelsAfterHiddenEntries() {
+        val metadata = "x".repeat(1024)
+        val hidden = """{"visibility":"hidden","description":"$metadata"}"""
+        val models = List(260) { hidden } + """{"visibility":"list","slug":"gpt-plan"}"""
+        val catalog = """{"models":[${models.joinToString(",")}]}"""
+        assertEquals(
+            listOf(ChatGptModel("gpt-plan", "gpt-plan")),
+            ChatGptPlanner.readCatalog(catalog.reader().buffered())
+        )
+    }
+
     @Test fun cancelledAndRefusedStreamsNeverProduceAnAction() {
         val text = """data: {"type":"response.refusal.done"}""" + "\n\n"
         assertThrows(AgentDenied::class.java) {
