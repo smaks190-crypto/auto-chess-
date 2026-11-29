@@ -109,6 +109,9 @@
 @media(prefers-reduced-motion:reduce){.msg,.composer:after{animation:none!important}}
 .scrollchat{touch-action:pan-y pinch-zoom} #historyAccess{min-width:44px;min-height:44px}
 .top{min-height:56px;gap:8px}.brand{min-width:0}.brand>div{min-width:0}.brandname{font-size:18px;letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#kernelStatus{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#modelAccess{min-height:44px;padding:0 10px;color:var(--accent);background:var(--panel)}
+#modelAccess svg{width:16px;height:16px}
 .brandmeta{font-size:11px}.top .mark{background:transparent;border:0;box-shadow:none}.topright{flex-shrink:0}
 .composerArea{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:8px 12px}
 .composerArea>#attachmentChip,.composerArea>#chatStopCapture{flex-basis:auto}
@@ -161,7 +164,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2.8 20 7.4v9.2L12 21.2l-8-4.6V7.4zM4 7.4l8 4.6 8-4.6M12 12v9.2M8 5.1l8 4.6v4.7"/></symbol><symbol id="i-chat" viewBox="0 0 24 24"><path d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-3.8-.8L3.5 21l1.5-4.6a8.5 8.5 0 1 1 15.5-4.9Z"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-act" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="#19191c"/><circle cx="16" cy="12" r="2" fill="#19191c"/><circle cx="10" cy="18" r="2" fill="#19191c"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3M9 22h6"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V4M5 11l7-7 7 7" stroke-width="2"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol><symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-13h-8z"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 6-5 4 3 3-4 5 6"/></symbol><symbol id="i-screen" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol><symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/><rect x="10" y="10" width="4" height="4" rx=".5"/></symbol></defs></svg>
 <div class="app" id="app">
-<header class="top"><div class="brand"><button id="historyAccess" class="mark" aria-label="История диалогов"><svg><use href="#i-menu"/></svg></button><div><div class="brandname" id="pageTitle">N.O.X</div><div class="brandmeta"><span class="dot" id="kernelDot"></span><span id="kernelStatus">Локальное ядро · подключение</span></div></div></div><div class="topright"><details id="chatMenu"><summary class="iconbtn" aria-label="Управление чатом">⋯</summary><div class="chatMenuItems"><button class="btn" id="newChat">Новый чат</button><button class="btn" id="clearChat">Очистить чат</button></div></details></div></header>
+<header class="top"><div class="brand"><button id="historyAccess" class="mark" aria-label="История диалогов"><svg><use href="#i-menu"/></svg></button><div><div class="brandname" id="pageTitle">N.O.X</div><div class="brandmeta"><span class="dot" id="kernelDot"></span><span id="kernelStatus">Локальное ядро · подключение</span></div></div></div><div class="topright"><button class="btn" id="modelAccess" aria-haspopup="dialog">Модели <svg aria-hidden="true"><use href="#i-down"/></svg></button><details id="chatMenu"><summary class="iconbtn" aria-label="Управление чатом">⋯</summary><div class="chatMenuItems"><button class="btn" id="newChat">Новый чат</button><button class="btn" id="clearChat">Очистить чат</button></div></details></div></header>
 <main class="main">
 <section id="screen-chat" class="screen chat" aria-label="Чат"><div class="scrollchat" id="feed"><div id="welcome"><div class="hero"><h1>С чего <em>начнём?</em></h1><p>Спроси, покажи или поручи действие. Твоя модель работает на устройстве.</p></div><div class="quickgrid"><button class="quick" data-prompt="Покажи состояние системы"><svg><use href="#i-chip"/></svg><span>Статус системы</span></button><button class="quick" data-prompt="Посмотри на экран"><svg><use href="#i-eye"/></svg><span>Посмотреть экран</span></button><button class="quick" data-prompt="Открой калькулятор" data-agent="true"><svg><use href="#i-act"/></svg><span>Действие агента</span></button><button class="quick" data-voice><svg><use href="#i-mic"/></svg><span>Голосовой режим</span></button></div></div><button class="btn full" id="chatOlder" hidden>Загрузить предыдущие сообщения</button><div id="messages" aria-live="polite"></div><div class="think" id="thinking" hidden><span class="thinkgrid"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i></span> <span id="thinkingLabel">Обработка запроса</span> <button id="cancel" aria-label="Остановить" class="tiny"><svg><use href="#i-stop"/></svg></button></div></div>
 <div class="composerArea"><button class="tiny" id="attachmentChip" hidden style="margin:0 0 6px 3px"><img id="attachmentPreview" alt="" hidden style="width:36px;height:36px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:6px">Изображение прикреплено · убрать</button><button class="tiny" id="chatStopCapture" hidden style="margin:0 0 6px 3px">Остановить захват</button><details id="composerTools"><summary aria-label="Вложения и инструменты"><svg><use href="#i-plus"/></svg></summary><div class="composerMenu"><button class="round" id="attach" aria-label="Добавить изображение">Изображение <svg><use href="#i-plus"/></svg></button><button class="chip" id="mode" aria-pressed="false" aria-label="Автоматический выбор маршрута"><svg><use href="#i-act"/></svg><span>Чат</span></button><button class="chip active" id="effortBtn">Мышление · <svg><use href="#i-bolt"/></svg><span id="effortLabel">Авто</span><svg><use href="#i-down"/></svg></button><button class="tiny" id="chatScreenContext" style="margin:0 0 6px 3px"><svg><use href="#i-screen"/></svg> Экран</button></div></details><div class="composer" id="composer"><div id="dictationStatus" class="dictationStatus" role="status" hidden>Слушаю…</div><textarea id="prompt" rows="1" placeholder="Сообщение…" aria-label="Сообщение"></textarea><div class="controls"><button class="round" id="dictationMic" data-voice aria-label="Голос"><svg><use href="#i-mic"/></svg></button><button class="round" id="dictationStop" aria-label="Остановить диктовку" hidden><svg><use href="#i-stop"/></svg></button><button class="round" id="dictationCancel" aria-label="Отменить диктовку" hidden><svg><use href="#i-close"/></svg></button><button class="round send" id="send" aria-label="Отправить" disabled><svg><use href="#i-send"/></svg></button></div><canvas id="dictationWave" aria-hidden="true" hidden></canvas></div></div></section>
@@ -171,13 +174,11 @@
 <div class="sectionhead"><div><h1>Настройки</h1></div></div>
 
 <h2 class="settingsHeading">Ассистент</h2>
-<details class="card settingsGroup">
+<details class="card settingsGroup" id="chatGptSettings">
  <summary><div class="settingsTitle"><svg><use href="#i-chat"/></svg><div><h3>ChatGPT</h3><small id="chatGptStatus">Локальная модель Нокс</small></div></div><svg class="foldArrow"><use href="#i-down"/></svg></summary>
  <p class="smallNote" id="chatGptAccount" hidden></p>
  <button class="btn full" id="chatGptSignIn">Войти через ChatGPT</button>
  <div id="chatGptConfig" hidden>
-  <label class="fieldLabel" for="chatGptModel">Модель ChatGPT</label>
-  <select class="modelSelect" id="chatGptModel"></select>
   <div class="rowline"><div><strong>GPT для поручений</strong><small>Текст поручения и описание доступных действий передаются в ChatGPT.</small></div><button class="switch" role="switch" id="chatGptAgent" aria-label="GPT для поручений" aria-checked="false"></button></div>
   <button class="btn full" id="chatGptProbe">Проверить подключение</button>
   <div class="settingsPair"><button class="btn" id="chatGptRefresh">Обновить модели</button><button class="btn" id="chatGptDisconnect">Отключить</button></div>
@@ -185,10 +186,7 @@
 </details>
 <div class="card modelCard">
  <div class="modelrow"><div class="mark"><svg><use href="#i-chip"/></svg></div><div><h3 id="loadedModel">Модель не подключена</h3><p id="modelDetails">Подключение к ядру</p></div><span class="dot" id="modelReadyDot"></span></div>
- <div class="rowline"><div><strong>Мышление</strong><small>Бюджет токенов для чата</small></div><button class="chip active" id="effortSettings"><span id="effortSettingLabel">Авто</span><svg><use href="#i-down"/></svg></button></div>
- <details class="settingsFold"><summary>Модель и производительность <svg><use href="#i-down"/></svg></summary>
-  <label class="fieldLabel" for="selectedModel">Модель для запуска</label>
-  <select class="modelSelect" id="selectedModel"><option value="0">Gemma 4 E2B</option><option value="1">Qwen 3.5 2B</option><option value="2">Qwen 3.5 4B</option></select>
+ <details class="settingsFold"><summary>Производительность и файлы <svg><use href="#i-down"/></svg></summary>
   <div class="rowline"><div><strong>GPU-ускорение</strong><small id="gpuHint">Для следующего запуска модели</small></div><button class="switch" role="switch" id="gpuToggle" aria-label="GPU-ускорение" aria-checked="false"></button></div>
   <div class="rowline"><div><strong>Анализ изображений</strong><small id="visionHint">Анализ изображений при запуске</small></div><button class="switch" role="switch" id="visionToggle" aria-label="Анализ изображений" aria-checked="false"></button></div>
   <button class="btn primary full" id="modelLoad">Запустить модель</button>
@@ -255,8 +253,15 @@
 </main>
 <nav class="nav" aria-label="Навигация"><button data-tab="chat" class="active" aria-current="page"><svg><use href="#i-chat"/></svg>Чат</button><button data-tab="actions"><svg><use href="#i-act"/></svg>Действия<span id="navCount" class="count" hidden></span></button><button data-tab="settings"><svg><use href="#i-settings"/></svg>Настройки</button></nav>
 <button class="floating" id="floating" aria-label="Открыть голосовой режим" hidden><svg><use href="#i-logo"/></svg></button>
-<div class="sheetback" id="effortSheet" hidden><section class="sheet" role="dialog" aria-modal="true" aria-label="Модель и глубина мышления"><h2>Выбор модели</h2><fieldset id="modelChoices"><legend>Локальная модель</legend></fieldset>
-<fieldset id="effortChoices"><legend>Глубина мышления</legend></fieldset>
+<div class="sheetback" id="effortSheet" hidden><section class="sheet" role="dialog" aria-modal="true" aria-labelledby="modelChoiceTitle"><h2 id="modelChoiceTitle">Модели</h2><fieldset id="modelChoices"><legend>Локальная модель</legend></fieldset>
+<fieldset id="effortChoices"><legend>Глубина мышления локальной модели</legend></fieldset>
+<button class="btn full" id="startLocalModel" hidden>Запустить локальную модель</button>
+<fieldset><legend id="chatGptModelLabel">ChatGPT для поручений</legend>
+<select class="modelSelect" id="chatGptModel" aria-labelledby="chatGptModelLabel" hidden></select>
+<p class="smallNote" id="chatGptModelStatus" role="status" hidden></p>
+<button class="btn full" id="chatGptSetup">Подключить аккаунт</button>
+<button class="btn full" id="chatGptRetry" hidden>Обновить список моделей</button>
+</fieldset>
 <button class="btn primary full matrixDone" id="applyChoice">Готово</button>
 <button class="btn full" id="cancelChoice">Отмена</button></section></div>
 <div class="toast" id="toast" role="status" aria-atomic="true"></div>
@@ -271,7 +276,7 @@ const statusNames={waiting_network:'Ждёт сеть',paused_locked:'Ждёт �
 let lastDraw=0,toastTimer, runTimer, imgURL, audioCtx, mediaStream, analyzer, raf, micRequest=0;
 function toast(s){const t=$('toast');text(t,s);t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.classList.remove('show');text(t,'')},3200)}
 function updatePageTitle(){text($('pageTitle'),S.tab==='chat'?(nativeState?.chatTitle||'N.O.X'):'N.O.X')}
-function tab(t){if(!['chat','actions','settings'].includes(t))t='chat';S.tab=t;updatePageTitle();$('composerTools').open=false;$('chatMenu').open=false;$('historyAccess').hidden=$('chatMenu').hidden=t!=='chat';qa('.screen').forEach(e=>e.hidden=e.id!==`screen-${t}`);qa('[data-tab]').forEach(e=>{e.classList.toggle('active',e.dataset.tab===t);if(e.dataset.tab===t)e.setAttribute('aria-current','page');else e.removeAttribute('aria-current')});positionFloat()}
+function tab(t){if(!['chat','actions','settings'].includes(t))t='chat';S.tab=t;updatePageTitle();$('composerTools').open=false;$('chatMenu').open=false;$('historyAccess').hidden=$('chatMenu').hidden=$('modelAccess').hidden=t!=='chat';qa('.screen').forEach(e=>e.hidden=e.id!==`screen-${t}`);qa('[data-tab]').forEach(e=>{e.classList.toggle('active',e.dataset.tab===t);if(e.dataset.tab===t)e.setAttribute('aria-current','page');else e.removeAttribute('aria-current')});positionFloat()}
 function positionFloat(){const b=$('floating');if(!b.style.top){const n=document.querySelector('.nav').offsetHeight,c=S.tab==='chat'?document.querySelector('.composerArea').offsetHeight:0;b.style.bottom=(n+c+14)+'px'}}
 qa('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));qa('[data-go]').forEach(b=>b.onclick=()=>tab(b.dataset.go));
 function mode(v){S.agent=v;$('mode').classList.toggle('agent',v);$('mode').setAttribute('aria-pressed',String(v));text($('mode').querySelector('span'),v?(nativeState?.chatGptAgent?'Агент · GPT':'Агент'):'Чат')}$('mode').onclick=()=>mode(!S.agent);
@@ -279,7 +284,6 @@ function setEff(effort,model=S.model){
  S.effort=effort;
  S.model=model;
  text($('effortLabel'),E[effort][0]);
- text($('effortSettingLabel'),E[effort][0]);
  qa('#modelChoices input').forEach(input=>input.checked=+input.value===model);
  qa('#effortChoices input').forEach(input=>input.checked=+input.value===effort);
 }
@@ -301,23 +305,30 @@ setEff(0,0);
 let choiceOpener=null;
 const setInert=value=>qa('.top,.main,.nav,#floating').forEach(element=>element.inert=value);
 function openModelChoice(){
- $('composerTools').open=false;
  choiceOpener=document.activeElement;
+ $('composerTools').open=false;
+ $('chatGptModel').value=nativeState?.chatGptSelected||'';
  $('effortSheet').hidden=false;
  setInert(true);
  $('modelChoices').querySelector('input:checked')?.focus();
 }
-function closeModelChoice(apply){
+function closeModelChoice(apply,startLocal=false){
+ const cloudModel=$('chatGptModel').value;
  $('effortSheet').hidden=true;
  setInert(false);
  if(choiceOpener?.offsetWidth)choiceOpener.focus();
  else if(S.tab==='chat')$('composerTools').querySelector('summary').focus();
  choiceOpener=null;
- if(apply)commitChoice();
- else restoreChoice();
+ if(apply){
+   if(cloudModel&&cloudModel!==nativeState?.chatGptSelected&&!$('chatGptModel').disabled)request('chatgpt_model',{model:cloudModel});
+   commitChoice(startLocal);
+ }else restoreChoice();
 }
-$('effortBtn').onclick=$('effortSettings').onclick=openModelChoice;
+$('effortBtn').onclick=$('modelAccess').onclick=openModelChoice;
+$('chatGptSetup').onclick=()=>{closeModelChoice(false);tab('settings');const settings=$('chatGptSettings');settings.open=true;settings.scrollIntoView({block:'nearest'});$('chatGptSignIn').focus()};
+$('chatGptRetry').onclick=()=>request('chatgpt_models');
 $('applyChoice').onclick=()=>closeModelChoice(true);
+$('startLocalModel').onclick=()=>closeModelChoice(true,true);
 $('cancelChoice').onclick=()=>closeModelChoice(false);
 $('effortSheet').onclick=event=>{if(event.target===$('effortSheet'))closeModelChoice(false)};
 
@@ -327,8 +338,8 @@ function request(op,args={}){
  try{nativePort.postMessage(JSON.stringify({op,...args}));return true}catch{toast('Связь с ядром потеряна');return false}
 }
 function restoreChoice(){setEff(committed.effort,committed.model)}
-function commitChoice(){
- if(S.model===committed.model&&S.effort===committed.effort)return;
+function commitChoice(startLocal){
+ if(S.model===committed.model&&S.effort===committed.effort&&!startLocal)return;
  choicePending=true;if(!request('choice',{model:S.model,effort:S.effort})){choicePending=false;restoreChoice()}
 }
 function scrollChat(){$('feed').scrollTop=$('feed').scrollHeight}
@@ -491,7 +502,6 @@ qa('[data-filter]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.filter;qa('[dat
 function sw(id,v){$(id).setAttribute('aria-checked',String(!!v))}
 function toggleSetting(id,op){$(id).onclick=()=>request(op,{enabled:$(id).getAttribute('aria-checked')!=='true'})}
 toggleSetting('visionToggle','model_vision');toggleSetting('gpuToggle','model_gpu');
-$('selectedModel').onchange=()=>request('model_select',{model:Number($('selectedModel').value)});
 for(const [id,op] of Object.entries({modelLoad:'model_load',modelImport:'model_import',modelCatalog:'model_catalog',
  modelCancel:'model_cancel',systemAssistant:'system_assistant',overlayPermission:'overlay_permission',
  accessibilityPermission:'accessibility_permission',settingsGrants:'grants',searchSettings:'search_settings',benchmarkStart:'benchmark',
@@ -541,10 +551,9 @@ $('chatGptRefresh').onclick=()=>request('chatgpt_models');
 $('chatGptProbe').onclick=()=>request('chatgpt_probe');
 $('chatGptDisconnect').onclick=()=>request('chatgpt_disconnect');
 $('chatGptAgent').onclick=()=>request('chatgpt_agent',{enabled:$('chatGptAgent').getAttribute('aria-checked')!=='true'});
-$('chatGptModel').onchange=()=>request('chatgpt_model',{model:$('chatGptModel').value});
 function renderChatGpt(st){
  const connected=!!st.chatGptConnected,busy=!!(st.chatGptBusy||st.busy);
- text($('chatGptStatus'),st.chatGptStatus||(connected?'Аккаунт подключён':'Вход и модель для поручений'));
+ text($('chatGptStatus'),st.chatGptStatus||(connected?'Аккаунт подключён':'Вход и доступ к ChatGPT Plan'));
  text($('chatGptAccount'),st.chatGptAccount||'');
  $('chatGptAccount').hidden=!connected||!st.chatGptAccount;
  $('chatGptConfig').hidden=!connected;
@@ -552,10 +561,18 @@ function renderChatGpt(st){
  const select=$('chatGptModel'), models=st.chatGptModels||[];
  const key=JSON.stringify(models);
  if(select.dataset.models!==key){
+   const draft=select.value;
    select.dataset.models=key;
    select.replaceChildren(...models.map(model=>new Option(model.name,model.id)));
+   select.value=!$('effortSheet').hidden&&models.some(model=>model.id===draft)?draft:(st.chatGptSelected||'');
  }
- if(st.chatGptSelected)select.value=st.chatGptSelected;
+ if($('effortSheet').hidden)select.value=st.chatGptSelected||'';
+ select.hidden=!connected||!models.length;
+ $('chatGptSetup').hidden=connected;
+ $('chatGptRetry').hidden=!connected||!!models.length;
+ $('chatGptRetry').disabled=busy;
+ $('chatGptModelStatus').hidden=!connected||!!models.length;
+ text($('chatGptModelStatus'),st.chatGptStatus||'Запрашиваю модели ChatGPT…');
  for(const id of ['chatGptSignIn','chatGptRefresh','chatGptDisconnect'])$(id).disabled=busy;
  select.disabled=busy||!models.length;
  $('chatGptProbe').disabled=busy||!models.length;
@@ -566,8 +583,6 @@ function renderSettings(st){
  renderChatGpt(st);
  const busy=!!st.busy;
  const selected=Number.isInteger(st.selectedModel)?st.selectedModel:st.modelIndex;
- if(Number.isInteger(selected))$('selectedModel').value=String(selected);
- $('selectedModel').disabled=busy;
  sw('gpuToggle',st.selectedGpu);sw('visionToggle',st.selectedVision);
  $('gpuToggle').disabled=busy||!st.gpuSupported;$('visionToggle').disabled=busy||!st.visionSupported;
  text($('gpuHint'),st.gpuSupported?'Для следующего запуска модели':'Эта модель работает только на CPU');
@@ -750,7 +765,9 @@ function receive(st){
  $('dictationMic').disabled=S.busy||!!pendingSend||choicePending;
  $('stopTask').hidden=!st.generating;
  $('stopTask').disabled=!st.generating;
- $('effortBtn').disabled=S.busy||choicePending;$('effortSettings').disabled=S.busy||choicePending;
+ $('effortBtn').disabled=$('modelAccess').disabled=$('applyChoice').disabled=S.busy||choicePending;
+ $('startLocalModel').hidden=!!st.loaded;
+ $('startLocalModel').disabled=S.busy||choicePending;
  $('btToggle').disabled=S.busy;
  renderChat(st);renderImage(st);
  const actionsKey=JSON.stringify([st.tasks,st.events,st.busy]);if(actionsKey!==S.eventsKey||S.oldGenerating!==st.generating){

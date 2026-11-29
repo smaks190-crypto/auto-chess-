@@ -855,7 +855,6 @@ class MainActivity : ComponentActivity() {
         if (c.op == "page") {
             webPage = c.text
             if (webPage != "chat") closeWebDictation()
-            if (webPage == "settings" && chatGptModels.isEmpty() && chatGptStatus.isEmpty()) refreshChatGptModels()
             renderWeb(); syncTelemetry(); return
         }
         if (c.op == "voice_open") {
@@ -900,8 +899,12 @@ class MainActivity : ComponentActivity() {
             "model_select", "model_gpu", "model_vision", "model_load", "model_import", "model_catalog",
             "model_cancel", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "reduce_motion", "float_button")
         if (c.op.startsWith("chatgpt_")) {
-            if (webPage != "settings") ack(c.op, false, "Открой настройки")
-            else handleChatGptCommand(c)
+            val allowed = when (c.op) {
+                "chatgpt_model" -> webPage == "chat"
+                "chatgpt_models" -> webPage == "chat" || webPage == "settings"
+                else -> webPage == "settings"
+            }
+            if (allowed) handleChatGptCommand(c) else ack(c.op, false, "Открой соответствующий экран Нокса")
             return
         }
         if (c.op in settingsOps && webPage != "settings") { ack(c.op, false, "Открой настройки"); return }
@@ -986,7 +989,9 @@ class MainActivity : ComponentActivity() {
                 ack(c.op, true)
             }
             "choice" -> {
-                if (c.model !in catalog.indices || c.effort !in ChatEffort.entries.indices) { ack(c.op, false); return }
+                if (webPage != "chat" || c.model !in catalog.indices || c.effort !in ChatEffort.entries.indices) {
+                    ack(c.op, false); return
+                }
                 applyMatrix(MatrixChoice(c.model, ChatEffort.entries[c.effort]))
                 ack(c.op, true)
                 webStateKey = ""
@@ -1588,6 +1593,9 @@ class MainActivity : ComponentActivity() {
         service?.partialListener = ::renderPartial
         service?.syncOverlay()
         render()
+        if (!advanced && DeviceInteraction.unlocked(this) && chatGptModels.isEmpty() && chatGptStatus.isEmpty()) {
+            refreshChatGptModels()
+        }
         consumeAssistantVoice()
     }
     override fun onPause() {
