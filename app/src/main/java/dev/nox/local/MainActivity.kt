@@ -228,26 +228,56 @@ class MainActivity : ComponentActivity() {
             setTextColor(Color.WHITE)
             setPadding(dp(12), 0, 0, dp(12))
         }
-        panel.addView(heading)
+        val headerRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        headerRow.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        headerRow.addView(row("×") { closeHistoryDrawer() }.apply {
+            contentDescription = "Закрыть историю"
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        panel.addView(headerRow)
         panel.addView(row("＋  Новый чат") { closeHistoryDrawer(); s.newChat() })
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val chats = s.chatThreads()
-        for (chat in chats) {
-            list.addView(row(chat.title, chat.id == s.chatId) { closeHistoryDrawer(); s.openChat(chat.id) })
-        }
         panel.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        val target = s.chatId
-        val footer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        panel.addView(footer)
-        footer.addView(row("Удалить текущий чат") {
-            footer.removeAllViews()
-            footer.addView(row("Отмена") { closeHistoryDrawer() })
-            footer.addView(row("Подтвердить удаление чата") {
-                closeHistoryDrawer()
-                if (s.chatId == target) s.deleteChat()
-            })
-        })
-        panel.addView(row("Закрыть") { closeHistoryDrawer() })
+        for (chat in s.chatThreads()) {
+            val current = chat.id == s.chatId
+            val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            list.addView(line)
+            line.addView(row(chat.title, current) { closeHistoryDrawer(); s.openChat(chat.id) }.apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (current) {
+                val options = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    visibility = View.GONE
+                }
+                line.addView(row("⋯") {
+                    options.visibility = if (options.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                }.apply {
+                    contentDescription = "Действия с текущим чатом"
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(dp(48), dp(48)))
+                list.addView(options)
+                val remove = row("Удалить этот чат") {}
+                val confirm = row("Подтвердить удаление") {
+                    closeHistoryDrawer()
+                    if (s.chatId == chat.id) s.deleteChat()
+                }
+                val cancel = row("Отмена") {
+                    options.visibility = View.GONE
+                    remove.visibility = View.VISIBLE
+                    confirm.visibility = View.GONE
+                }
+                confirm.visibility = View.GONE
+                remove.setOnClickListener {
+                    remove.visibility = View.GONE
+                    confirm.visibility = View.VISIBLE
+                }
+                options.addView(remove)
+                options.addView(confirm)
+                options.addView(cancel)
+            }
+        }
         overlay.addView(panel, FrameLayout.LayoutParams(minOf(dp(360), host.width * 86 / 100), -1, Gravity.START))
         historyDrawer = overlay
         obsidian.view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
