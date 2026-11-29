@@ -155,6 +155,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun appDialog() = AlertDialog.Builder(this, R.style.NoxDialog)
+
     private var historyDrawer: FrameLayout? = null
 
     private fun closeHistoryDrawer() {
@@ -481,7 +483,7 @@ class MainActivity : ComponentActivity() {
         addButton(settings, "Поделиться журналом") { shareBenchmarkLog() }
         addButton(settings, "Новый чат") { service?.newChat() }
         addButton(settings, "Очистить чат") {
-            AlertDialog.Builder(this).setTitle("Очистить текущий чат?")
+            appDialog().setTitle("Очистить текущий чат?")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Очистить") { _, _ -> service?.clearChat() }.show()
         }
@@ -537,19 +539,19 @@ class MainActivity : ComponentActivity() {
                 else -> "Спрашивать"
             }
         }.toTypedArray()
-        val dialog = AlertDialog.Builder(this).setTitle("Разрешения агента")
+        val dialog = appDialog().setTitle("Разрешения агента")
             .setNegativeButton("Закрыть", null)
         if (entries.isEmpty()) dialog.setMessage("Постоянных разрешений пока нет.")
         else dialog.setItems(labels) { _, index ->
             val pkg = entries[index].key
-            AlertDialog.Builder(this).setTitle(labels[index])
+            appDialog().setTitle(labels[index])
                 .setItems(arrayOf("Спрашивать снова", "Запретить всегда")) { _, option ->
                     val edit = grants.edit()
                     if (option == 0) edit.remove(pkg) else edit.putString(pkg, AppGrant.NEVER.name)
                     edit.apply()
                 }.setNegativeButton("Отмена", null).show()
         }.setNeutralButton("Сбросить все") { _, _ ->
-            AlertDialog.Builder(this).setMessage("Удалить все постоянные разрешения и запреты?")
+            appDialog().setMessage("Удалить все постоянные разрешения и запреты?")
                 .setPositiveButton("Сбросить") { _, _ -> grants.edit().clear().apply() }
                 .setNegativeButton("Отмена", null).show()
         }
@@ -574,7 +576,7 @@ class MainActivity : ComponentActivity() {
             .filter { it.activityInfo.packageName != packageName && it.activityInfo.packageName !in setOf("dev.nox.local", "dev.nox.local.dev", "com.android.settings") }
             .distinctBy { it.activityInfo.packageName }.sortedBy { it.loadLabel(packageManager).toString().lowercase(Locale.ROOT) }
         if (apps.isEmpty()) return
-        AlertDialog.Builder(this).setTitle("Какое приложение смотреть и слушать?")
+        appDialog().setTitle("Какое приложение смотреть и слушать?")
             .setItems(apps.map { it.loadLabel(packageManager).toString() }.toTypedArray()) { _, index ->
                 perceptionUid = apps[index].activityInfo.applicationInfo.uid
                 val manager = requireNotNull(getSystemService(android.media.projection.MediaProjectionManager::class.java))
@@ -709,7 +711,7 @@ class MainActivity : ComponentActivity() {
                     isSingleLine = true
                     importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
                 }
-                val dialog = AlertDialog.Builder(this).setTitle("Интернет-поиск")
+                val dialog = appDialog().setTitle("Интернет-поиск")
                     .setMessage("Без ключа доступен поиск только по Википедии. Ключ Brave Search хранится в Android Keystore; поисковые запросы передаются выбранному сервису.")
                     .setView(field).setNegativeButton("Отмена", null)
                     .setNeutralButton("Удалить ключ") { _, _ ->
@@ -763,7 +765,7 @@ class MainActivity : ComponentActivity() {
             "model_load" -> selectModel()
             "model_import" -> { importIndex = models.selectedItemPosition; pick(10, "*/*") }
             "model_catalog" -> chooseCatalogModel()
-            "benchmark" -> AlertDialog.Builder(this).setTitle("Сравнительный тест")
+            "benchmark" -> appDialog().setTitle("Сравнительный тест")
                 .setMessage("Тест загрузит выбранную модель, выполнит 8 запросов и выгрузит модель. Это может занять несколько минут.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Запустить") { _, _ ->
@@ -815,7 +817,7 @@ class MainActivity : ComponentActivity() {
                         inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
                         filters = arrayOf(android.text.InputFilter.LengthFilter(2000))
                     }
-                    AlertDialog.Builder(this).setTitle("Изменить запрос в новой ветке")
+                    appDialog().setTitle("Изменить запрос в новой ветке")
                         .setMessage("Исходный чат сохранится. Новый ответ — только текст, без запуска инструментов, приложений или вложений.")
                         .setView(field).setNegativeButton("Отмена", null)
                         .setPositiveButton("Создать ветку") { _, _ -> branch(field.text.toString()) }.show()
@@ -825,7 +827,7 @@ class MainActivity : ComponentActivity() {
                 closeWebDictation()
                 showHistoryDrawer(s)
             }
-            "clear" -> AlertDialog.Builder(this).setTitle("Очистить текущий чат")
+            "clear" -> appDialog().setTitle("Очистить текущий чат")
                 .setMessage("Очистить историю текущего диалога?")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Очистить") { _, _ -> s.clearChat() }.show()
@@ -1051,7 +1053,7 @@ class MainActivity : ComponentActivity() {
         val pkg = catalog[index]
         val useGpu = gpu.isChecked && !pkg.cpuOnly
         val useVision = vision.isChecked && pkg.vision
-        AlertDialog.Builder(this).setTitle("Проверенная копия " + pkg.name)
+        appDialog().setTitle("Проверенная копия " + pkg.name)
             .setMessage("Импортированные и прежние файлы останутся на устройстве. Если проверенной копии нет, потребуется скачать " + String.format(Locale.US, "%.2f", pkg.size / 1e9) + " ГБ.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Продолжить") { _, _ ->
@@ -1064,7 +1066,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showNanoProbe() {
         if (!isVisible || !DeviceInteraction.unlocked(this) || service?.busy != false || nanoProbeJob?.isActive == true) return
-        val dialog = AlertDialog.Builder(this).setTitle("Gemini Nano · AICore")
+        val dialog = appDialog().setTitle("Gemini Nano · AICore")
             .setMessage("Проверяю доступность системной модели. Загрузка моделей не выполняется.")
             .setNegativeButton("Закрыть", null).create()
         dialog.setOnDismissListener { nanoProbeJob?.cancel() }
@@ -1081,7 +1083,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showBenchmarkLog() {
         val file = service?.reportFile
-        AlertDialog.Builder(this).setTitle("Журнал")
+        appDialog().setTitle("Журнал")
             .setMessage(if (file?.isFile == true) file.readText().takeLast(30000) else "Тесты ещё не запускались")
             .setPositiveButton("Закрыть", null).show()
     }
@@ -1100,7 +1102,7 @@ class MainActivity : ComponentActivity() {
         val pkg = catalog[index]
         saveSelection(index)
         if (s.modelFile(index).isFile) s.selectModel(index, gpu.isChecked, vision.isChecked)
-        else AlertDialog.Builder(this).setTitle("Скачать " + pkg.name + "?")
+        else appDialog().setTitle("Скачать " + pkg.name + "?")
             .setMessage("Рекомендуется Wi-Fi. Размер " + String.format(Locale.US, "%.2f", pkg.size / 1e9) + " ГБ.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Скачать") { _, _ -> s.selectModel(index, gpu.isChecked, vision.isChecked) }.show()
