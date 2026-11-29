@@ -66,6 +66,27 @@ class GoalStateTest {
         assertNull(ambiguous.approvedSequence(screen(ambiguous, "")))
     }
 
+    @Test fun recoveryAcceptsOnlyTheSavedLiveExpressionPrefixAndRemainingKeys() {
+        val original = GoalState("Open Calculator and calculate 37+58")
+        val before = screen(original, "37")
+        original.mutation()
+        val verified = screen(original, "37 Плюс")
+        assertTrue(original.afterClick(before, key + "add", verified))
+        val saved = original.recoveryPrefix(verified)
+        assertEquals(3, saved)
+
+        val restored = GoalState("Open Calculator and calculate 37+58")
+        val fresh = screen(restored, "37+")
+        assertEquals(saved, restored.recoveryPrefix(fresh))
+        assertEquals(listOf("05", "08", "equal").map { key + it }, restored.approvedSequence(fresh))
+        assertNull(restored.recoveryPrefix(screen(restored, "37")))
+        assertNull(restored.recoveryPrefix(screen(restored, "95 Calculation result")))
+        assertNull(restored.recoveryPrefix(screen(restored, "37-")))
+        assertNotEquals(saved, restored.recoveryPrefix(screen(restored, "37+5")))
+        assertNull(restored.recoveryPrefix(screen(restored, "37+", "other.app")))
+        assertNull(restored.finish(screen(restored, "95")))
+    }
+
     @Test fun samsungSpokenPlusIsVerifiedAndNextKeyIsFive() {
         val g = GoalState("Open Calculator and calculate 37+58 using the buttons")
         val before = screen(g, "37")

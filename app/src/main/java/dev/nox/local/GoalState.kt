@@ -200,6 +200,18 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
         } + (KEY + "equal")
     }
 
+    /** Store only the position in the requested expression, never the accessibility field. */
+    fun recoveryPrefix(o: GoalObservation): Int? {
+        if (!fastArithmetic || verifiedEqualsSeq != null || o.seq <= lastMutation) return null
+        val requested = formula ?: return null
+        val observed = value(o) ?: return null
+        // A bare number can be a coincidentally equal previous result. Require a live
+        // binary expression prefix, including its operator, before accepting recovery.
+        return observed.length.takeIf {
+            it > 1 && requested.startsWith(observed) && observed.drop(1).any { ch -> ch == '+' || ch == '-' }
+        }
+    }
+
     fun fastResource(o: GoalObservation): String? {
         if (!fastArithmetic || verifiedEqualsSeq != null || o.seq <= lastMutation) return null
         return wantedKey(o)?.let { KEY + it }

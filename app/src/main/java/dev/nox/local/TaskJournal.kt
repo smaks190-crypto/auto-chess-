@@ -11,12 +11,14 @@ internal object TaskRecoveryPolicy {
     fun canVerifySavedLaunch(state: String, pendingMutation: Boolean, packageName: String?): Boolean =
         state == "interrupted" && !pendingMutation && !packageName.isNullOrBlank()
 
-    fun canResume(state: String, pendingMutation: Boolean, observedMutation: Boolean): Boolean =
-        state == "interrupted" && !pendingMutation && !observedMutation
+    fun canResume(state: String, pendingMutation: Boolean, observedMutation: Boolean,
+                  calculatorPrefix: Int? = null): Boolean =
+        state == "interrupted" && !pendingMutation &&
+            (!observedMutation || calculatorPrefix != null && calculatorPrefix in 2..25)
 }
 
 /** App-private recovery evidence. No screen text, coordinates, grants or retryable actions are stored. */
-internal class TaskJournal(context: Context) : SQLiteOpenHelper(context, "nox_tasks.db", null, 1) {
+internal class TaskJournal(context: Context) : SQLiteOpenHelper(context, "nox_tasks.db", null, 2) {
     data class Entry(
         val id: Long,
         val title: String,
@@ -24,9 +26,11 @@ internal class TaskJournal(context: Context) : SQLiteOpenHelper(context, "nox_ta
         val state: String,
         val pendingMutation: Boolean,
         val observedMutation: Boolean,
-        val observedLaunch: String?
+        val observedLaunch: String?,
+        val calculatorPrefix: Int?
     )
-    data class Resume(val request: String, val forceAgent: Boolean, val preferCloud: Boolean)
+    data class Resume(val request: String, val forceAgent: Boolean, val preferCloud: Boolean,
+                      val calculatorPrefix: Int?)
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -41,14 +45,16 @@ internal class TaskJournal(context: Context) : SQLiteOpenHelper(context, "nox_ta
                 state TEXT NOT NULL,
                 pending_mutation INTEGER NOT NULL DEFAULT 0,
                 observed_mutation INTEGER NOT NULL DEFAULT 0,
-                observed_launch TEXT
+                observed_launch TEXT,
+                calculator_prefix INTEGER
             )""".trimIndent()
         )
         db.execSQL("CREATE INDEX task_chat ON tasks(chat_id, id)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        error("Unsupported task journal migration")
+        check(oldVersion == 1 && newVersion == 2) { "Unsupported task journal migration" }
+        db.execSQL("ALTER TABLE tasks ADD COLUMN calculator_prefix INTEGER")
     }
 
     fun start(chatId: String, request: String, forceAgent: Boolean, preferCloud: Boolean): Long {
@@ -87,11 +93,13 @@ internal class TaskJournal(context: Context) : SQLiteOpenHelper(context, "nox_ta
             throw AgentDenied("Результат предыдущего действия не подтверждён. Проверь экран.")
     }
 
-    fun resolveMutation(id: Long, observedEffect: Boolean, observedLaunch: String? = null) {
+    fun resolveMutation(id: Long, observedEffect: Boolean, observedLaunch: String? = null,
+                        calculatorPrefix: Int? = null) {
         check(updateRunning(id, ContentValues().apply {
             put("pending_mutation", 0)
             if (observedEffect) put("observed_mutation", 1)
             put("observed_launch", observedLaunch)
+            if (observedEffect) put("calculator_prefix", calculatorPrefix)
         })) { "Task is no longer active" }
     }
 
@@ -102,7 +110,8 @@ internal class TaskJournal(context: Context) : SQLiteOpenHelper(context, "nox_ta
             val pending = db.rawQuery("SELECT pending_mutation FROM tasks WHERE id=? AND state='running'",
                 arrayOf(id.toString())).use { if (it.moveToFirst()) it.getInt(0) != 0 else return }
             updateRunning(id, ContentValues().apply {
-                put("detail", detail.take(400))
+                put("detail", if (pending) "Действие могло выполниться. Проверь экран перед новым запросом."
+                    else detail.take(400))
                 put("state", if (pending) "uncertain" else state)
             })
             db.setTransactionSuccessful()
@@ -126,14 +135,15 @@ internal class TaskJournal(context: Context) : SQLiteOpenHelper(context, "nox_ta
     }
 
     fun entries(chatId: String): List<Entry> = readableDatabase.rawQuery(
-        """SELECT id,title,detail,state,pending_mutation,observed_mutation,observed_launch
+        """SELECT id,title,detail,state,pending_mutation,observed_mutation,observed_launch,calculator_prefix
             FROM tasks WHERE chat_id=? ORDER BY id DESC LIMIT 30""".trimIndent(),
         arrayOf(chatId)
     ).use { rows ->
         buildList {
             while (rows.moveToNext())
                 add(Entry(rows.getLong(0), rows.getString(1), rows.getString(2), rows.getString(3),
-                    rows.getInt(4) != 0, rows.getInt(5) != 0, rows.getString(6)))
+                    rows.getInt(4) != 0, rows.getInt(5) != 0, rows.getString(6),
+                    if (rows.isNull(7)) null else rows.getInt(7)))
         }.asReversed()
     }
 
@@ -148,12 +158,14 @@ internal class TaskJournal(context: Context) : SQLiteOpenHelper(context, "nox_ta
 
     fun reopen(id: Long, chatId: String): Resume? {
         val db = writableDatabase
-        val scope = "id=? AND chat_id=? AND state='interrupted' AND pending_mutation=0 AND observed_mutation=0"
+        val scope = "id=? AND chat_id=? AND state='interrupted' AND pending_mutation=0 AND " +
+            "(observed_mutation=0 OR calculator_prefix BETWEEN 2 AND 25)"
         val args = arrayOf(id.toString(), chatId)
         db.beginTransaction()
         try {
-            val resume = db.rawQuery("SELECT request,force_agent,prefer_cloud FROM tasks WHERE $scope", args)
-                .use { if (it.moveToFirst()) Resume(it.getString(0), it.getInt(1) != 0, it.getInt(2) != 0) else return null }
+            val resume = db.rawQuery("SELECT request,force_agent,prefer_cloud,calculator_prefix FROM tasks WHERE $scope", args)
+                .use { if (it.moveToFirst()) Resume(it.getString(0), it.getInt(1) != 0, it.getInt(2) != 0,
+                    if (it.isNull(3)) null else it.getInt(3)) else return null }
             if (db.update("tasks", ContentValues().apply {
                 put("state", "running")
                 put("detail", "")

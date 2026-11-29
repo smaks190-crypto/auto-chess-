@@ -26,6 +26,14 @@ class TaskJournalTest {
         assertFalse(TaskRecoveryPolicy.canVerifySavedLaunch("uncertain", true, pkg))
     }
 
+    @Test fun onlyInterruptedCalculatorEvidenceIsEligibleForFreshScopeCheck() {
+        assertTrue(TaskRecoveryPolicy.canResume("interrupted", false, true, calculatorPrefix = 3))
+        assertFalse(TaskRecoveryPolicy.canResume("stopped", false, true, calculatorPrefix = 3))
+        assertFalse(TaskRecoveryPolicy.canResume("uncertain", true, true, calculatorPrefix = 3))
+        assertFalse(TaskRecoveryPolicy.canResume("interrupted", false, true, calculatorPrefix = 1))
+        assertFalse(TaskRecoveryPolicy.canResume("interrupted", false, true, calculatorPrefix = 26))
+    }
+
     @Test fun unavailablePlannerStopsBeforeAnyActionAndPropagatesRecoverySignal() {
         val offline = ChatGptPlanningUnavailable("Вне сети", retryable = true)
         val core = AgentCore(

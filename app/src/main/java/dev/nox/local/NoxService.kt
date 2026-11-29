@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 class NoxService : Service() {
+    private enum class GenerationStop { NONE, EXPLICIT, SCREEN_OFF }
     internal data class Turn(val user: Boolean, val text: String, val id: Long = 0L, val state: String = "complete", val kind: String = "other")
     internal data class Loaded(val index: Int, val gpu: Boolean, val vision: Boolean, val imported: Boolean = false)
     internal inner class LocalBinder : Binder() { val service get() = this@NoxService }
@@ -85,7 +86,7 @@ class NoxService : Service() {
         val snap = LivePerception.buffer.snapshot(SystemClock.elapsedRealtime())
         val frame = snap.frame ?: run { status = "Актуальный кадр пока недоступен"; publish(); return }
         val session = LivePerception.epoch
-        generationCancelled = false
+        generationStop = GenerationStop.NONE
         generating = true
         if (!appendHistory(Turn(true, "Что ты видишь и слышишь?"))) {
             generating = false; publish(); return
@@ -161,7 +162,7 @@ class NoxService : Service() {
     internal fun assistantPanelVisibility(visible: Boolean, restricted: Boolean = false) {
         if (!visible && restrictedPanel) {
             if (restrictedDictation && webDictationActive) cancelWebDictation(webDictationSession)
-            if (restrictedRequest && generating) generationCancelled = true
+            if (restrictedRequest && generating) generationStop = GenerationStop.EXPLICIT
             if (restrictedRequest) stopSpeech()
             assistantReply = ""
             restrictedTurns.clear()
@@ -171,7 +172,7 @@ class NoxService : Service() {
         restrictedPanel = visible && restricted
         if (restrictedPanel) {
             if (activeSpeech != null || speaking) stopSpeech()
-            if (generating && !restrictedRequest) generationCancelled = true
+            if (!restrictedRequest) pauseForLockedScreen()
         }
         clearWakeHandoff()
         if (visible && waitingForName) stopListening()
@@ -225,7 +226,7 @@ class NoxService : Service() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
-                if (generating) generationCancelled = true
+                pauseForLockedScreen()
                 clearWakeHandoff()
                 voiceEpoch++
                 webDictationResult = ""
@@ -373,18 +374,23 @@ class NoxService : Service() {
     private var lastNotificationStatus: String? = null
     @Volatile private var destroyed = false
     @Volatile private var cancelled = false
-    @Volatile private var generationCancelled = false
+    @Volatile private var generationStop = GenerationStop.NONE
+    private val generationCancelled: Boolean get() = generationStop != GenerationStop.NONE
     internal var generating = false
         private set
 
     internal fun cancelGeneration() {
         if (!generating) return
-        generationCancelled = true
+        generationStop = GenerationStop.EXPLICIT
         agentActionLabel = null
         stopListening()
         stopSpeech()
         status = "Останавливаю задачу…"
         publish()
+    }
+
+    private fun pauseForLockedScreen() {
+        if (generating && generationStop == GenerationStop.NONE) generationStop = GenerationStop.SCREEN_OFF
     }
     internal var listener: (() -> Unit)? = null
     internal var partialListener: ((String, String) -> Unit)? = null
@@ -414,7 +420,7 @@ class NoxService : Service() {
     internal val actionEntries: List<ActionEntry>
         get() = storedActions.filter { it.state != "running" }.map {
             ActionEntry(it.id, it.title, it.detail, it.state,
-                TaskRecoveryPolicy.canResume(it.state, it.pendingMutation, it.observedMutation))
+                TaskRecoveryPolicy.canResume(it.state, it.pendingMutation, it.observedMutation, it.calculatorPrefix))
         } + listOfNotNull(currentAction?.let { ActionEntry(currentActionId ?: 0L, it, status, "running", false) })
 
     private fun loadTaskEntries() {
@@ -462,8 +468,9 @@ class NoxService : Service() {
         if (id <= 0L || destroyed || busy || !historyReady || !unlocked() ||
             !MainActivity.isOnScreen || attachedImage != null) return false
         val saved = runCatching { taskJournal.reopen(id, chatId) }.getOrNull() ?: return false
-        if (!unlocked() || !MainActivity.isOnScreen || (saved.preferCloud && !chatGptAgentEnabled())) {
-            val detail = if (saved.preferCloud && !chatGptAgentEnabled()) "Для возобновления включи планирование через ChatGPT."
+        val needsCloud = saved.calculatorPrefix == null && saved.preferCloud
+        if (!unlocked() || !MainActivity.isOnScreen || (needsCloud && !chatGptAgentEnabled())) {
+            val detail = if (needsCloud && !chatGptAgentEnabled()) "Для возобновления включи планирование через ChatGPT."
                 else "Задача ожидает открытого чата Нокс."
             runCatching { taskJournal.finish(id, detail, "interrupted") }
             loadTaskEntries()
@@ -471,8 +478,48 @@ class NoxService : Service() {
             return false
         }
         showAction(id, saved.request)
-        ask(saved.request, forceAgent = saved.forceAgent, resumedActionId = id, resumedCloud = saved.preferCloud)
+        val prefix = saved.calculatorPrefix
+        if (prefix != null) resumeCalculator(id, saved.request, prefix)
+        else ask(saved.request, forceAgent = saved.forceAgent, resumedActionId = id, resumedCloud = saved.preferCloud)
         return true
+    }
+
+    private fun resumeCalculator(id: Long, request: String, prefix: Int) {
+        val goal = GoalState(request)
+        if (!goal.exactArithmetic || !beginTaskForeground()) {
+            finishAction("Не удалось возобновить проверку калькулятора. Проверь экран.", "interrupted")
+            publish()
+            return
+        }
+        generationStop = GenerationStop.NONE
+        generating = true
+        agentRunning = true
+        var resultVerified = false
+        runWork("Перейди в Калькулятор в течение 15 секунд", {
+            val stop = { destroyed || generationCancelled || !unlocked() }
+            val tools = AndroidAgentTools(applicationContext, stop, goal = goal,
+                announce = { label -> announceAgent(label, stop) },
+                onResultVerified = { resultVerified = true },
+                beforeMutation = { taskJournal.beforeMutation(id) },
+                mutationObserved = { _, result, nextPrefix ->
+                    when (result) {
+                        is ToolOutcome.Ok -> taskJournal.resolveMutation(id, observedEffect = true,
+                            calculatorPrefix = nextPrefix)
+                        is ToolOutcome.RejectedBeforeAction -> taskJournal.resolveMutation(id, observedEffect = false)
+                        else -> Unit
+                    }
+                })
+            if (!runCatching { tools.verifyCalculatorCheckpoint(prefix) }.getOrDefault(false)) {
+                "Сохранённое выражение не подтверждено в Калькуляторе. Действия не выполнены."
+            } else {
+                tools.runVerifiedArithmetic(26) ?: "Не удалось безопасно продолжить вычисление."
+            }
+        }, { answer ->
+            if (resultVerified) {
+                finishAction("Результат подтверждён свежим наблюдением.", "verified")
+                complete(answer, false)
+            } else finishAction(answer, "interrupted")
+        })
     }
 
     private val agentEvents = ArrayDeque<String>()
@@ -579,7 +626,7 @@ class NoxService : Service() {
         assistantReply = ""; assistantResultVisible = false
         partial = ""; elapsedMs = null; decodeStats = null
         pendingHistoryResponse = true
-        generationCancelled = false
+        generationStop = GenerationStop.NONE
         generating = true
         val prefix = "Ответь только текстом. Инструменты отключены. Не утверждай, что выполнены действия, поиск или чтение данных.\n"
         val prompt = prefix + ConversationContext.build(request,
@@ -825,7 +872,7 @@ class NoxService : Service() {
     }
 
     internal fun disableBackground() {
-        if (generating) generationCancelled = true
+        if (generating) generationStop = GenerationStop.EXPLICIT
         voiceEpoch++
         stopListening()
         stopSpeech()
@@ -1204,7 +1251,11 @@ class NoxService : Service() {
             val result = runCatching(work)
             main.post {
                 if (!destroyed) {
+                    // The worker may observe the lock before Android delivers SCREEN_OFF.
+                    if (currentActionId != null && !unlocked()) pauseForLockedScreen()
                     val wasCancelled = generating && generationCancelled
+                    val pausedForScreen = wasCancelled && generationStop == GenerationStop.SCREEN_OFF &&
+                        currentActionId != null
                     if (agentRunning) {
                         agentRunning = false
                         agentActionLabel = null
@@ -1216,10 +1267,12 @@ class NoxService : Service() {
                     busy = false; progress = null
                     val unfinished = partial
                     if (wasCancelled) {
-                        partial = ""; status = "Задача остановлена"
+                        partial = ""
+                        status = if (pausedForScreen) "Задача приостановлена при блокировке" else "Задача остановлена"
                     } else result.fold(onSuccess = { status = "Готово"; finish(it) },
                         onFailure = { partial = ""; status = "Ошибка: " + (it.message ?: it.javaClass.simpleName) })
-                    if (wasCancelled) finishAction("Выполнение остановлено", "stopped")
+                    if (pausedForScreen) finishAction("Экран заблокирован. Открой Нокс, чтобы проверить задачу.", "interrupted")
+                    else if (wasCancelled) finishAction("Выполнение остановлено", "stopped")
                     else if (result.isFailure) finishAction("Не удалось выполнить поручение", "failed")
                     if (pendingHistoryResponse) {
                         // A cancelled/failed response is retained but never reused as verified context.
@@ -1373,7 +1426,7 @@ class NoxService : Service() {
      * The payload never becomes a tool instruction, and no private history is sent. */
     private fun runExtra(cmd: ExtraCommand, restricted: Boolean, allowed: () -> Boolean, finish: (String) -> Unit) {
         if (!allowed()) return
-        generationCancelled = false
+        generationStop = GenerationStop.NONE
         val active = { allowed() && !destroyed && !generationCancelled }
         if (cmd is ExtraCommand.Search || cmd is ExtraCommand.Weather && cmd.city.isNotBlank()) {
             generating = true
@@ -1428,7 +1481,7 @@ class NoxService : Service() {
             return id
         }
         NativeCommands.parse(text)?.let { native ->
-            generationCancelled = false
+            generationStop = GenerationStop.NONE
             generating = true
             val result = NativeDeviceTools.execute(this, native, unlocked = false) { !stop() && assistantRequestId == id }
             runWork("Выполняю системную команду…", { result.get(4, TimeUnit.SECONDS) }, { finish(it) })
@@ -1440,7 +1493,7 @@ class NoxService : Service() {
                 finish("Укажи точное время таймера от одной секунды до одного часа.")
                 return id
             }
-            generationCancelled = false
+            generationStop = GenerationStop.NONE
             generating = true
             val result = SystemClockTimer.request(this, seconds) { !stop() && assistantRequestId == id }
             runWork("Передаю таймер приложению «Часы»…", { result }, { finish(it) })
@@ -1470,7 +1523,7 @@ class NoxService : Service() {
             "управления телефоном и сети. Не выдумывай выполненные действия. Если просят доступ к личным " +
             "данным или управление приложениями, попроси разблокировать телефон.\n" +
             context + "\nТекущий запрос: " + text
-        generationCancelled = false
+        generationStop = GenerationStop.NONE
         generating = true
         runWork("Думаю…", {
             val deadline = SystemClock.elapsedRealtime() + 120_000L
@@ -1582,7 +1635,7 @@ class NoxService : Service() {
             return
         }
         if (image == null) NativeCommands.parse(text)?.let { native ->
-            generationCancelled = false
+            generationStop = GenerationStop.NONE
             generating = true
             val result = NativeDeviceTools.execute(this, native, unlocked = true) { !destroyed && !generationCancelled && unlocked() }
             runWork("Выполняю системную команду…", { result.get(4, TimeUnit.SECONDS) }, { finishRequest(it, speak && voiceToken == voiceEpoch) })
@@ -1598,7 +1651,7 @@ class NoxService : Service() {
                 finishRequest("Укажи точное время таймера от одной секунды до одного часа.", speak)
                 return
             }
-            generationCancelled = false
+            generationStop = GenerationStop.NONE
             generating = true
             val result = SystemClockTimer.request(this, seconds) { !destroyed && !generationCancelled && unlocked() }
             runWork("Передаю таймер приложению «Часы»…", { result }, { finishRequest(it, speak && voiceToken == voiceEpoch) })
@@ -1656,7 +1709,7 @@ class NoxService : Service() {
         val prompt = if (RequestRouter.standaloneChat(text)) text else ConversationContext.build(text, context)
         var lastUpdate = 0L
         var replyKind = "other"
-        generationCancelled = false
+        generationStop = GenerationStop.NONE
         generating = true
         agentRunning = false
         agentActionLabel = null
@@ -1743,14 +1796,15 @@ class NoxService : Service() {
                         taskJournal.beforeMutation(journalId)
                         pendingMutation = true
                     },
-                    mutationObserved = { decision, outcome ->
+                    mutationObserved = { decision, outcome, calculatorPrefix ->
                         when (outcome) {
                             is ToolOutcome.Ok -> {
                                 val observedLaunch = outcome.pkg?.takeIf {
                                     decision.name == "launch" && goal.directOpenTarget != null &&
                                         decision.arg == it
                                 }
-                                taskJournal.resolveMutation(journalId, observedEffect = true, observedLaunch = observedLaunch)
+                                taskJournal.resolveMutation(journalId, observedEffect = true, observedLaunch = observedLaunch,
+                                    calculatorPrefix = calculatorPrefix)
                                 pendingMutation = false
                             }
                             is ToolOutcome.RejectedBeforeAction, is ToolOutcome.NeedsUserTap -> {

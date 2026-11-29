@@ -47,7 +47,7 @@ internal class AndroidAgentTools(
     private val goal: GoalState = GoalState(""),
     private val onResultVerified: () -> Unit = {},
     private val beforeMutation: () -> Unit = {},
-    private val mutationObserved: (AgentDecision.Tool, ToolOutcome) -> Unit = { _, _ -> }
+    private val mutationObserved: (AgentDecision.Tool, ToolOutcome, Int?) -> Unit = { _, _, _ -> }
 ) {
     private val actionGate = AgentActionGate(cancelled, announce)
     private val main = Handler(Looper.getMainLooper())
@@ -375,6 +375,28 @@ internal class AndroidAgentTools(
             checkActive()
             permissions.allowed(pkg) && root.packageName?.toString() == pkg
         }
+    }
+
+    /** Wait for the user to return to Calculator; this path cannot launch or clear it. */
+    fun verifyCalculatorCheckpoint(prefixLength: Int): Boolean {
+        val calculator = "com.sec.android.app.popupcalculator"
+        if (!goal.exactArithmetic || prefixLength !in 2..25 || !permissions.allowed(calculator)) return false
+        val deadline = SystemClock.elapsedRealtime() + 15_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            checkActive()
+            val screen = ui(timeoutMillis = minOf(1500L, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L))) {
+                val root = screenRoot()?.takeIf { it.packageName?.toString() == calculator } ?: return@ui null
+                if (!permissions.allowed(calculator)) throw AgentDenied("Разрешение калькулятора отозвано.")
+                readScreen(root)
+            }
+            if (screen != null) {
+                if (goal.recoveryPrefix(goalObservation(screen)) != prefixLength) return false
+                snapshot = screen
+                return true
+            }
+            pause(160)
+        }
+        return false
     }
 
     /** A capability projection for GPT. Raw screen contents and arbitrary app inventory stay on device. */
@@ -855,7 +877,9 @@ internal class AndroidAgentTools(
         // A restored pending action is never replayed, even if it actually stopped at a guard.
         beforeMutation()
         val result = executeAllowed(action)
-        mutationObserved(action, result)
+        val prefix = if (action.name == "click" && result is ToolOutcome.Ok && goal.exactArithmetic)
+            snapshot?.let { goal.recoveryPrefix(goalObservation(it)) } else null
+        mutationObserved(action, result, prefix)
         return result
     }
 
