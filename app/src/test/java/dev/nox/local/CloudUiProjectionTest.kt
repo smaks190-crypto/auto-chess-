@@ -25,6 +25,14 @@ class CloudUiProjectionTest {
         assertTrue(cloudClickRoles("org.telegram.messenger", listOf(search("1"))).isEmpty())
     }
 
+    @Test fun clickableAvitoPlaceholderIsRecognizedWithoutMatchingListingText() {
+        val placeholder = search("4", "").copy(hint = "Найти…", kind = "View")
+        val listing = search("5", "Найти… похожие товары")
+        val field = placeholder.copy(id = "6", editable = true)
+        assertEquals(mapOf("4" to "открыть поиск"), cloudClickRoles(CLOUD_AVITO_PACKAGE, listOf(placeholder, listing, field)))
+        assertTrue(cloudClickRoles(CLOUD_AVITO_PACKAGE, listOf(listing, field)).isEmpty())
+    }
+
     @Test fun calculatorExposesOnlyKnownEnabledKeysWithTemporaryNumericIds() {
         val calculator = "com.sec.android.app.popupcalculator"
         val key = GoalNode("$calculator:id/calc_keypad_btn_04", "private", id = "9", clickable = true)
