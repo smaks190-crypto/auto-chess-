@@ -47,7 +47,7 @@ class StablePublicationTest {
         assertEquals(1, delta.pathChanges)
         assertEquals(1, delta.boundsChanges)
         assertEquals(1, delta.capabilityChanges)
-        assertEquals(0, delta.resourceChanges)
+        assertEquals(0, delta.viewIdChanges)
         assertEquals(0, delta.idChanges)
         assertFalse(delta.sameShape)
         assertFalse(delta.toString().contains("private"))

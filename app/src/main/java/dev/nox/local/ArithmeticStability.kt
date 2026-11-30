@@ -11,7 +11,7 @@ internal data class StabilityDelta(val beforeCount: Int, val afterCount: Int,
     val shapeChanges: Int, val contentChanges: Int, val textChanges: Int,
     val descriptionChanges: Int, val labelChanges: Int, val hintChanges: Int,
     val idChanges: Int, val pathChanges: Int, val boundsChanges: Int,
-    val resourceChanges: Int, val classChanges: Int, val capabilityChanges: Int,
+    val viewIdChanges: Int, val classChanges: Int, val capabilityChanges: Int,
     val sameScope: Boolean, val targetUnchanged: Boolean) {
     val sameShape: Boolean get() = sameScope && beforeCount == afterCount && shapeChanges == 0
 }
