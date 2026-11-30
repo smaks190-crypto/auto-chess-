@@ -1403,6 +1403,35 @@ class NoxService : Service() {
         }, { loaded = selectedConfig; status = it })
     }
 
+    internal fun localModelFiles(index: Int): List<File> =
+        ModelStorage.localFiles(filesDir, ModelDownload.catalog[index].key)
+
+    internal fun unloadLocalModel() {
+        if (busy || destroyed || !unlocked() || loaded == null) return
+        loaded = null; decodeStats = null; elapsedMs = null
+        runWork("Выгрузка модели…", {
+            model.close()
+            "Модель выгружена из памяти. Файл сохранён."
+        }, { status = it })
+    }
+
+    internal fun deleteLocalModel(index: Int) {
+        if (busy || destroyed || !unlocked() || index !in ModelDownload.catalog.indices) return
+        val pkg = ModelDownload.catalog[index]
+        val closeEngine = loaded == null || loaded?.index == index
+        if (closeEngine) {
+            loaded = null; decodeStats = null; elapsedMs = null
+        }
+        runWork("Удаление " + pkg.name + "…", {
+            check(unlocked() && !destroyed) { "Разблокируй телефон" }
+            if (closeEngine) model.close()
+            check(unlocked() && !destroyed) { "Разблокируй телефон" }
+            ModelStorage.deleteLocalFiles(filesDir, pkg.key)
+            sessionPrefs.edit().remove("model_source_" + pkg.key).apply()
+            pkg.name + " удалена. История чатов сохранена."
+        }, { status = it })
+    }
+
     internal fun cancelDownload() { cancelled = true; status = "Отмена загрузки…"; publish() }
 
     private fun readImage(uri: Uri): File {

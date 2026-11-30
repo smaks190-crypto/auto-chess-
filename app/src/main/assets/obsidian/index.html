@@ -223,6 +223,8 @@
 </details>
 <div class="card modelCard">
  <div class="modelrow"><div class="mark"><svg><use href="#i-chip"/></svg></div><div><h3 id="loadedModel">Модель не подключена</h3><p id="modelDetails">Подключение к ядру</p></div><span class="dot" id="modelReadyDot"></span></div>
+ <div id="localModelStorage" aria-label="Локальные модели"></div>
+ <button class="btn full" id="modelUnload" hidden>Выгрузить активную модель из ОЗУ</button>
  <details class="settingsFold"><summary>Производительность и файлы <svg><use href="#i-down"/></svg></summary>
   <div class="rowline"><div><strong>GPU-ускорение</strong><small id="gpuHint">Для следующего запуска модели</small></div><button class="switch" role="switch" id="gpuToggle" aria-label="GPU-ускорение" aria-checked="false"></button></div>
   <div class="rowline"><div><strong>Анализ изображений</strong><small id="visionHint">Анализ изображений при запуске</small></div><button class="switch" role="switch" id="visionToggle" aria-label="Анализ изображений" aria-checked="false"></button></div>
@@ -873,7 +875,7 @@ qa('[data-filter]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.filter;qa('[dat
 function sw(id,v){$(id).setAttribute('aria-checked',String(!!v))}
 function toggleSetting(id,op){$(id).onclick=()=>request(op,{enabled:$(id).getAttribute('aria-checked')!=='true'})}
 toggleSetting('visionToggle','model_vision');toggleSetting('gpuToggle','model_gpu');
-for(const [id,op] of Object.entries({modelLoad:'model_load',modelImport:'model_import',modelCatalog:'model_catalog',
+for(const [id,op] of Object.entries({modelLoad:'model_load',modelImport:'model_import',modelCatalog:'model_catalog',modelUnload:'model_unload',
  modelCancel:'model_cancel',systemAssistant:'system_assistant',overlayPermission:'overlay_permission',
  accessibilityPermission:'accessibility_permission',settingsGrants:'grants',phoneMcpSettings:'phone_mcp_settings',
  githubSettings:'github_settings',customConnectorSettings:'custom_connector_settings',
@@ -936,7 +938,36 @@ function renderChatGpt(st){
  for(const id of ['chatGptSignIn','chatGptRefresh','chatGptDisconnect'])$(id).disabled=busy;
  $('chatGptProbe').disabled=busy||!models.length;
 }
+let modelStorageKey='';
+function renderModelStorage(st){
+ const items=Array.isArray(st.localModelFiles)?st.localModelFiles:[];
+ const key=JSON.stringify([items,!!st.busy]);
+ if(key!==modelStorageKey){
+  modelStorageKey=key;
+  const rows=MODELS.map((name,model)=>{
+   const item=items.find(it=>it.model===model);
+   const row=document.createElement('div');row.className='rowline';
+   const info=document.createElement('div');
+   const title=document.createElement('strong');title.textContent=name;
+   const detail=document.createElement('small');
+   const exists=!!item&&item.count>0;
+   detail.textContent=exists?(item.bytes/1e9).toFixed(2)+' ГБ · локальные файлы':'Не скачана';
+   info.append(title,detail);row.append(info);
+   if(exists){
+    const button=document.createElement('button');button.className='btn';
+    button.textContent='Удалить';button.setAttribute('aria-label','Удалить '+name);
+    button.disabled=!!st.busy;button.onclick=()=>request('model_delete',{model});
+    row.append(button);
+   }
+   return row;
+  });
+  $('localModelStorage').replaceChildren(...rows);
+ }
+ $('modelUnload').hidden=!st.loaded;
+ $('modelUnload').disabled=!!st.busy;
+}
 function renderSettings(st){
+ renderModelStorage(st);
  renderChatGpt(st);
  const busy=!!st.busy;
  const selected=Number.isInteger(st.selectedModel)?st.selectedModel:st.modelIndex;

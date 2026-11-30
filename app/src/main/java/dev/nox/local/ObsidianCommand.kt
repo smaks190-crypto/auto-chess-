@@ -5,7 +5,7 @@ import org.json.JSONObject
 /** Validate the complete message, not coercing JSON types. */
 internal data class ObsidianCommand(val op: String, val text: String = "", val model: Int = -1, val effort: Int = -1, val agent: Boolean = false, val enabled: Boolean = false, val voice: Boolean = false, val messageId: Long = 0L, val cloudEffort: String = "auto") {
     companion object {
-        private val plain = setOf("ready", "cancel", "clear", "new_chat", "chat_history", "chat_older", "toggle_vision", "background", "bluetooth", "grants", "system_assistant", "search_settings", "overlay_permission", "accessibility_permission", "model_load", "model_import", "model_catalog", "model_cancel", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "pick_image", "pick_file", "perception", "analyze", "remove_image", "review", "voice_open", "voice_close", "voice_start", "voice_stop", "chatgpt_sign_in", "chatgpt_disconnect", "chatgpt_models", "chatgpt_probe", "phone_mcp_settings", "github_settings", "custom_connector_settings")
+        private val plain = setOf("ready", "cancel", "clear", "new_chat", "chat_history", "chat_older", "toggle_vision", "background", "bluetooth", "grants", "system_assistant", "search_settings", "overlay_permission", "accessibility_permission", "model_load", "model_import", "model_catalog", "model_cancel", "model_unload", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "pick_image", "pick_file", "perception", "analyze", "remove_image", "review", "voice_open", "voice_close", "voice_start", "voice_stop", "chatgpt_sign_in", "chatgpt_disconnect", "chatgpt_models", "chatgpt_probe", "phone_mcp_settings", "github_settings", "custom_connector_settings")
         private val pages = setOf("chat", "actions", "connectors", "settings")
         private const val COPY_TEXT_LIMIT = 64_000
         private const val MESSAGE_LIMIT = 20_000
@@ -45,7 +45,7 @@ internal data class ObsidianCommand(val op: String, val text: String = "", val m
                         val e = obj.opt("effort") as? Int ?: return null
                         if (m !in 0..2 || e !in 0..3) null else ObsidianCommand(op, model = m, effort = e)
                     }
-                    op == "model_select" && keys == setOf("op", "model") -> {
+                    op in setOf("model_select", "model_delete") && keys == setOf("op", "model") -> {
                         val model = obj.opt("model") as? Int ?: return null
                         if (model !in 0..2) null else ObsidianCommand(op, model = model)
                     }

@@ -99,6 +99,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var gpu: Switch
     private lateinit var vision: Switch
     private lateinit var modelButton: Button
+    private lateinit var modelDeleteButton: Button
+    private lateinit var modelUnloadButton: Button
     private lateinit var cancel: Button
     private lateinit var stopGeneration: Button
     private lateinit var progress: ProgressBar
@@ -567,6 +569,10 @@ class MainActivity : ComponentActivity() {
         settings.addView(textLabel("Авто: 0 токенов для короткого текста, 256 для длинного запроса или изображения. Быстро: 0, Стандарт: 256, Глубоко: 1024. Планировщик агента работает отдельно.", 12f, muted))
         workControls.add(gpu); workControls.add(vision)
         modelButton = addButton(settings, "Скачать и запустить") { selectModel() }
+        modelDeleteButton = addButton(settings, "Удалить файлы выбранной модели") {
+            confirmDeleteModel(models.selectedItemPosition)
+        }
+        modelUnloadButton = addButton(settings, "Выгрузить активную модель из ОЗУ") { service?.unloadLocalModel() }
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE }
         settings.addView(progress)
         cancel = addButton(settings, "Отменить скачивание", false) { service?.cancelDownload() }.apply { visibility = View.GONE }
@@ -966,7 +972,7 @@ class MainActivity : ComponentActivity() {
         }
         val settingsOps = setOf("search_settings", "system_assistant", "overlay_permission", "accessibility_permission",
             "model_select", "model_gpu", "model_vision", "model_load", "model_import", "model_catalog",
-            "model_cancel", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "reduce_motion", "float_button")
+            "model_cancel", "model_delete", "model_unload", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "reduce_motion", "float_button")
         if (c.op.startsWith("chatgpt_")) {
             val allowed = when (c.op) {
                 "chatgpt_choice" -> webPage == "chat"
@@ -1052,6 +1058,14 @@ class MainActivity : ComponentActivity() {
                 vision.isChecked = c.enabled
             }
             "model_load" -> selectModel()
+            "model_delete" -> {
+                if (!topResumed || c.model !in catalog.indices) { ack(c.op, false); return }
+                confirmDeleteModel(c.model)
+            }
+            "model_unload" -> {
+                if (!topResumed) { ack(c.op, false); return }
+                s.unloadLocalModel()
+            }
             "model_import" -> { importIndex = models.selectedItemPosition; pick(10, "*/*") }
             "model_catalog" -> chooseCatalogModel()
             "benchmark" -> appDialog().setTitle("Сравнительный тест")
@@ -1180,6 +1194,11 @@ class MainActivity : ComponentActivity() {
             .put("visionSupported", pkg.vision)
             .put("loadedGpu", loaded?.gpu ?: org.json.JSONObject.NULL)
             .put("modelAvailable", s?.modelFile(selected)?.isFile == true)
+            .put("localModelFiles", org.json.JSONArray(catalog.indices.map { index ->
+                val files = runCatching { s?.localModelFiles(index).orEmpty() }.getOrDefault(emptyList())
+                org.json.JSONObject().put("model", index).put("count", files.size)
+                    .put("bytes", files.sumOf { it.length() })
+            }))
             .put("modelSizeBytes", pkg.size)
             .put("downloadProgress", s?.progress ?: org.json.JSONObject.NULL)
             .put("assistantActive", AssistantHandoff.active(this))
@@ -1274,6 +1293,8 @@ class MainActivity : ComponentActivity() {
         send.contentDescription = "Отправить. Удерживай, чтобы " + if (s?.background == true) "выключить фоновый голос" else "включить фоновый голос"
         overlayButton.text = if (Settings.canDrawOverlays(this)) "Плавающая кнопка разрешена" else "Разрешить плавающую кнопку"
         workControls.forEach { it.isEnabled = !busy }
+        modelDeleteButton.isEnabled = !busy && runCatching { s?.localModelFiles(index)?.isNotEmpty() == true }.getOrDefault(false)
+        modelUnloadButton.isEnabled = !busy && s?.loaded != null
         gpu.isEnabled = !busy && !pkg.cpuOnly
         vision.isEnabled = !busy && pkg.vision
         send.isEnabled = !busy
@@ -1398,6 +1419,24 @@ class MainActivity : ComponentActivity() {
             type = "text/plain"; putExtra(Intent.EXTRA_TEXT, file.readText().takeLast(100000))
         }, "Поделиться результатами"))
         else ack("benchmark_share", false, "Журнал пока пуст")
+    }
+
+    private fun confirmDeleteModel(index: Int) {
+        val s = service ?: return
+        if (s.busy || !DeviceInteraction.unlocked(this) || index !in catalog.indices) return
+        val files = runCatching { s.localModelFiles(index) }.getOrElse {
+            Toast.makeText(this, "Не удалось прочитать хранилище моделей", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (files.isEmpty()) return
+        val size = String.format(Locale.US, "%.2f", files.sumOf { it.length() } / 1e9)
+        appDialog().setTitle("Удалить " + catalog[index].name + "?")
+            .setMessage("Будут удалены все локальные копии этой модели (" + size +
+                " ГБ), включая импортированные. Активная модель будет выгружена из памяти. История чатов и другие модели сохранятся.")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Удалить") { _, _ ->
+                if (isVisible && DeviceInteraction.unlocked(this) && service === s && !s.busy) s.deleteLocalModel(index)
+            }.show()
     }
 
     private fun selectModel() {

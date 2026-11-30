@@ -15,6 +15,14 @@ class ObsidianCommandTest {
         assertNull(ObsidianCommand.parse("""{"op":"chat_mode","mode":"work"}"""))
     }
 
+    @Test fun modelRemovalRequiresExactCatalogueIndex() {
+        assertEquals(ObsidianCommand("model_delete", model=2), ObsidianCommand.parse("""{"op":"model_delete","model":2}"""))
+        assertEquals(ObsidianCommand("model_unload"), ObsidianCommand.parse("""{"op":"model_unload"}"""))
+        for (raw in listOf("""{"op":"model_delete"}""", """{"op":"model_delete","model":3}""",
+            """{"op":"model_delete","model":"2"}""", """{"op":"model_delete","model":0,"path":"chat.db"}""",
+            """{"op":"model_unload","model":0}""")) assertNull(raw, ObsidianCommand.parse(raw))
+    }
+
     @Test fun acceptsOnlyExactTypedCommands() {
         assertEquals(ObsidianCommand("ready"), ObsidianCommand.parse("""{"op":"ready"}"""))
         for (op in listOf("new_chat", "chat_history", "chat_older")) {
