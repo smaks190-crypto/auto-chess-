@@ -4,4 +4,5 @@
     <item name="entry_3" type="id"/><item name="entry_4" type="id"/>
     <item name="entry_5" type="id"/>
     <item name="detail_value" type="id"/><item name="return_to_list" type="id"/>
+    <item name="left_list" type="id"/><item name="right_list" type="id"/>
 </resources>
