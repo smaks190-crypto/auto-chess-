@@ -1255,16 +1255,16 @@ class NoxService : Service() {
         }
         val deadline = SystemClock.elapsedRealtime() + 5000L
         while (true) {
-            if (cancelled() || !unlocked()) throw AgentDenied()
+            if (cancelled() || !unlocked()) throw AgentPreDispatchDenied(reason = PreDispatchReason.CANCELLED)
             if (SystemClock.elapsedRealtime() >= deadline)
-                throw AgentDenied("Не удалось показать действие. Задача остановлена.")
+                throw AgentPreDispatchDenied("Не удалось показать действие. Задача остановлена.", PreDispatchReason.STOP_SURFACE_TIMEOUT)
             try {
                 if (!visible.get(100, TimeUnit.MILLISECONDS))
-                    throw AgentDenied("Для управления вне чата разреши плавающее облачко Нокса. Действие не выполнено.")
+                    throw AgentPreDispatchDenied("Для управления вне чата разреши плавающее облачко Нокса. Действие не выполнено.", PreDispatchReason.STOP_SURFACE_MISSING)
                 break
             } catch (_: TimeoutException) {}
         }
-        if (cancelled() || !unlocked()) throw AgentDenied()
+        if (cancelled() || !unlocked()) throw AgentPreDispatchDenied(reason = PreDispatchReason.CANCELLED)
         // Verify that the stop surface is still present, without a veto timer.
         val stillVisible = CompletableFuture<Boolean>()
         main.post {
@@ -1272,7 +1272,7 @@ class NoxService : Service() {
                 (MainActivity.isOnScreen || caption?.isClickable == true))
         }
         if (!stillVisible.get(5, TimeUnit.SECONDS))
-            throw AgentDenied("Панель остановки недоступна. Действие не выполнено.")
+            throw AgentPreDispatchDenied("Панель остановки недоступна. Действие не выполнено.", PreDispatchReason.STOP_SURFACE_LOST)
     }
 
     private fun updatePartial(text: String) {

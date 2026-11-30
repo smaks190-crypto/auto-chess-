@@ -329,7 +329,7 @@ internal class AndroidAgentTools(
             if (!node.enabled || !node.clickable || !node.identity.visible || node.identity.password)
                 return@runVerifiedResources VerifiedDispatch.Rejected
             val action = AgentDecision.Tool("click", node.id, observationVersion = observationStamp()?.version)
-            when (execute(action)) {
+            when (traceBatchDispatch(diagnostic) { execute(action) }) {
                 is ToolOutcome.Ok -> {
                     val next = snapshot?.let { state(it) } ?: return@runVerifiedResources VerifiedDispatch.Unknown
                     if (next.state.remaining != previous.state.remaining.drop(1))
@@ -341,7 +341,11 @@ internal class AndroidAgentTools(
         }
         val elapsed = SystemClock.elapsedRealtime() - started
         Log.i("NoxPlan", "source=VERIFIED_LOOP status=${result.status} confirmed=${result.confirmed} hits=${result.speculativeHits} elapsedMs=$elapsed")
-        runCatching { diagnostic(AgentTraceEvent.Batch(result.status, result.confirmed, result.speculativeHits, elapsed)) }
+        runCatching { diagnostic(AgentTraceEvent.Batch(result.status, result.confirmed, result.speculativeHits, elapsed, result.denial?.reason)) }
+        result.denial?.let {
+            calcPlan?.revoke()
+            throw it
+        }
         if (cancelled()) return "Задача отменена."
         if (result.status == LoopStatus.GOAL_VERIFIED) {
             return verifyFinish() ?: "Последовательность выполнена, но итог не подтверждён свежим экраном."
@@ -893,7 +897,7 @@ internal class AndroidAgentTools(
         if (plan != null) {
             if (!safe || action.name != "click" || !plan.allows(before.pkg, before.window, target.resource)) {
                 plan.revoke()
-                throw AgentDenied("Разрешённый план изменился или истёк. Задача остановлена.")
+                throw AgentPreDispatchDenied("Разрешённый план изменился или истёк. Задача остановлена.", PreDispatchReason.PLAN_REJECTED)
             }
             checkActive()
             actionGate.before(narration)
@@ -947,13 +951,17 @@ internal class AndroidAgentTools(
                     } else {
                         if (!node.isClickable) throw NodeChanged("CAPABILITY")
                         if (plan != null && !plan.dispatch(before.pkg, before.window, target.resource))
-                            throw AgentDenied("Разрешённый план истёк или изменился. Действие не выполнено.")
+                            throw AgentPreDispatchDenied("Разрешённый план истёк или изменился. Действие не выполнено.", PreDispatchReason.PLAN_REJECTED)
                         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                     }
                 }
             }
         } catch (e: NodeChanged) {
-            if (plan != null) { plan.revoke(); throw AgentDenied("Экран изменился. План остановлен; действие не выполнено.") }
+            if (plan != null) {
+                plan.revoke()
+                Log.w("NoxCapture", "NODE_CHANGED:${e.reason}")
+                throw AgentPreDispatchDenied("Экран изменился. План остановлен; действие не выполнено.", PreDispatchReason.NODE_CHANGED)
+            }
             return staleNode(e)
         } catch (e: Exception) {
             plan?.revoke()
@@ -1039,7 +1047,12 @@ internal class AndroidAgentTools(
         // Writing the intent on the worker before final local guards makes a crash conservative.
         // A restored pending action is never replayed, even if it actually stopped at a guard.
         beforeMutation()
-        val result = executeAllowed(action, cloudSearchTyping = fromCloud && action.name == "type")
+        val result = resolvePreDispatchDenial(
+            resolve = { denied ->
+                calcPlan?.revoke()
+                mutationObserved(action, ToolOutcome.RejectedBeforeAction(denied.message.orEmpty()), null)
+            }
+        ) { executeAllowed(action, cloudSearchTyping = fromCloud && action.name == "type") }
         val prefix = if (action.name == "click" && result is ToolOutcome.Ok && goal.exactArithmetic)
             snapshot?.let { goal.recoveryPrefix(goalObservation(it)) } else null
         mutationObserved(action, result, prefix)

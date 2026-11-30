@@ -6,14 +6,14 @@ internal class AgentActionGate(
     private val announce: (String) -> Unit
 ) {
     fun before(label: String, requiresConfirmation: Boolean = false, confirm: (() -> Unit)? = null) {
-        if (cancelled()) throw AgentDenied()
+        if (cancelled()) throw AgentPreDispatchDenied(reason = PreDispatchReason.CANCELLED)
         announce(label)
-        if (cancelled()) throw AgentDenied()
+        if (cancelled()) throw AgentPreDispatchDenied(reason = PreDispatchReason.CANCELLED)
         if (requiresConfirmation) {
             requireNotNull(confirm) { "Explicit approval callback required" }.invoke()
-            if (cancelled()) throw AgentDenied()
+            if (cancelled()) throw AgentPreDispatchDenied(reason = PreDispatchReason.CANCELLED)
             announce(label)
-            if (cancelled()) throw AgentDenied()
+            if (cancelled()) throw AgentPreDispatchDenied(reason = PreDispatchReason.CANCELLED)
         }
     }
 }

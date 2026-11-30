@@ -80,7 +80,8 @@ internal enum class NativeInferenceOutcome { RETURNED, CANCELLED, TIMEOUT, CALLB
 internal sealed interface AgentTraceEvent {
     data object Start : AgentTraceEvent
     data class Stop(val code: AgentStop) : AgentTraceEvent
-    data class Batch(val status: LoopStatus, val confirmed: Int, val speculativeHits: Int, val elapsedMs: Long) : AgentTraceEvent
+    data class Batch(val status: LoopStatus, val confirmed: Int, val speculativeHits: Int, val elapsedMs: Long,
+        val abort: PreDispatchReason? = null) : AgentTraceEvent
     data class Result(val tool: TraceTool, val outcome: TraceOutcome) : AgentTraceEvent
     data class PlannerCall(val elapsedMs: Long, val outcome: PlannerCallOutcome) : AgentTraceEvent
     /** One actual local generation, distinct from a planner decision (which can retry). */
@@ -99,7 +100,8 @@ internal sealed interface AgentTraceEvent {
     /** Closed vocabulary. No request, answer, arguments, package, or screen contents. */
     fun json(): String = when (this) {
         Start -> """{"ev":"start"}"""
-        is Batch -> """{"ev":"verified_batch","status":"${status.name}","confirmed":${confirmed.coerceAtLeast(0)},"speculativeHits":${speculativeHits.coerceAtLeast(0)},"latencyMs":${elapsedMs.coerceAtLeast(0)}}"""
+        is Batch -> """{"ev":"verified_batch","status":"${status.name}","confirmed":${confirmed.coerceAtLeast(0)},"speculativeHits":${speculativeHits.coerceAtLeast(0)},"latencyMs":${elapsedMs.coerceAtLeast(0)}""" +
+            (abort?.let { ",\"abort\":\"${it.name}\"" } ?: "") + "}"
         is Stop -> """{"ev":"stop","code":"${code.name}"}"""
         is Result -> """{"ev":"outcome","tool":"${tool.name}","outcome":"${outcome.name}"}"""
         is PlannerCall -> """{"ev":"inference","modelRole":"TACTICAL","latencyMs":${elapsedMs.coerceAtLeast(0)},"outcome":"${outcome.name}","ttftMs":null,"inputTokens":null,"outputTokens":null}"""

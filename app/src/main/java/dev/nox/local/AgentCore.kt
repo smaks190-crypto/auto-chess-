@@ -21,7 +21,11 @@ internal class AgentAccessibilityDisabledDuringObservation : AgentDenied(
 )
 internal class AgentUiTimeout : AgentDenied("Интерфейс не ответил вовремя. Результат действия неизвестен; задача остановлена без повтора.")
 /** Only use where the current operation demonstrably has not been dispatched. */
-internal class AgentPreDispatchDenied(message: String = "Действие отменено пользователем. Задача остановлена.") : AgentDenied(message)
+internal enum class PreDispatchReason { UNSPECIFIED, CANCELLED, STOP_SURFACE_MISSING, STOP_SURFACE_TIMEOUT, STOP_SURFACE_LOST, NODE_CHANGED, PLAN_REJECTED }
+internal class AgentPreDispatchDenied(
+    message: String = "Действие отменено пользователем. Задача остановлена.",
+    val reason: PreDispatchReason = PreDispatchReason.UNSPECIFIED
+) : AgentDenied(message)
 internal class AgentPostDispatchDenied(message: String) : AgentDenied(message)
 internal class AgentFormatException(message: String) : IllegalArgumentException(message)
 internal class AgentToolUnavailable(message: String = "Управление экраном Нокс отключено в специальных возможностях. Открывать приложения можно и без него, но для чтения экрана и нажатий разрешение необходимо.") : IllegalStateException(message)

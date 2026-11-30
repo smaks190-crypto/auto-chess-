@@ -7,8 +7,9 @@ internal sealed interface VerifiedDispatch<out S : Any> {
     object Rejected : VerifiedDispatch<Nothing>
     object Unknown : VerifiedDispatch<Nothing>
 }
-internal enum class LoopStatus { GOAL_VERIFIED, NO_PLAN, REJECTED, UNCERTAIN, SCOPE_CHANGED, CANCELLED, DEADLINE, STEP_LIMIT, ERROR }
-internal data class LoopResult(val status: LoopStatus, val confirmed: Int, val speculativeHits: Int)
+internal enum class LoopStatus { GOAL_VERIFIED, NO_PLAN, REJECTED, PRE_DISPATCH_DENIED, UNCERTAIN, SCOPE_CHANGED, CANCELLED, DEADLINE, STEP_LIMIT, ERROR }
+internal data class LoopResult(val status: LoopStatus, val confirmed: Int, val speculativeHits: Int,
+    val denial: AgentPreDispatchDenied? = null)
 
 /** Bounded task-owner loop. No Android calls, no permissions, no device access here.
  * Executor must enforce live package/window/permission/approval/identity checks and
@@ -51,7 +52,9 @@ internal class VerifiedExecutionLoop<S : Any, I : Any>(
                     val predicted = predict(previous, intent)
                     if (predicted != null) planner.offer(previous.key, predicted.key, deadline) { Choice(speculate(predicted)) }
                     stop()?.let { return result(it) }
-                    when (val outcome = try { dispatch(previous, intent) } catch (_: Exception) { return result(LoopStatus.UNCERTAIN) }) {
+                    when (val outcome = try { dispatch(previous, intent) }
+                    catch (e: AgentPreDispatchDenied) { return LoopResult(LoopStatus.PRE_DISPATCH_DENIED, confirmed, hits, e) }
+                    catch (_: Exception) { return result(LoopStatus.UNCERTAIN) }) {
                         VerifiedDispatch.Rejected -> return result(LoopStatus.REJECTED)
                         VerifiedDispatch.Unknown -> return result(LoopStatus.UNCERTAIN)
                         is VerifiedDispatch.Observed -> {
