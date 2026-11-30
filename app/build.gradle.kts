@@ -76,3 +76,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+ 
+// Keep CI workflow unchanged; exercise the standalone synthetic fixture alongside the prototype.
+tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn(":proceduralapp:assembleDebug") }
+tasks.matching { it.name == "testDebugUnitTest" }.configureEach { dependsOn(":proceduralapp:testDebugUnitTest") }

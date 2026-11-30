@@ -1,0 +1,331 @@
+[
+  {
+    "id": "dead_end_click",
+    "request": "Нажми кнопку «Поиск»",
+    "calls": [
+      {
+        "tool": "observe",
+        "outcome": "OK"
+      }
+    ],
+    "stop": "DEAD_END_CLICK",
+    "answerContains": "однозначно"
+  },
+  {
+    "id": "dead_end_search",
+    "request": "Открой Telegram и открой поиск",
+    "calls": [
+      {
+        "tool": "apps",
+        "outcome": "OK"
+      }
+    ],
+    "stop": "DEAD_END_SEARCH",
+    "answerContains": "однозначно"
+  },
+  {
+    "id": "dead_end_open",
+    "request": "Открой Telegram",
+    "calls": [
+      {
+        "tool": "apps",
+        "outcome": "OK"
+      }
+    ],
+    "stop": "DEAD_END_OPEN",
+    "answerContains": "однозначно"
+  },
+  {
+    "id": "dead_end_tg_open",
+    "request": "открой телеграм и напиши андер александр",
+    "calls": [
+      {
+        "tool": "apps",
+        "outcome": "OK"
+      }
+    ],
+    "stop": "DEAD_END_TG_OPEN",
+    "answerContains": "однозначно"
+  },
+  {
+    "id": "dead_end_tg_draft",
+    "request": "напиши привет в чате тг",
+    "calls": [
+      {
+        "tool": "observe",
+        "outcome": "OK"
+      }
+    ],
+    "stop": "DEAD_END_TG_DRAFT",
+    "answerContains": "пустое поле"
+  },
+  {
+    "id": "unsupported_goal",
+    "request": "Открой браузер и найди настройки, затем покажи историю",
+    "model": [
+      {
+        "finish": "synthetic completion"
+      }
+    ],
+    "calls": [],
+    "stop": "UNSUPPORTED_GOAL",
+    "answerContains": "не подтверждено"
+  },
+  {
+    "id": "unverified_finish",
+    "request": "Open Calculator and calculate 2+2",
+    "model": [
+      {
+        "finish": "synthetic completion"
+      },
+      {
+        "finish": "synthetic completion"
+      }
+    ],
+    "calls": [],
+    "stop": "UNVERIFIED_FINISH",
+    "answerContains": "UNVERIFIED_FINISH"
+  },
+  {
+    "id": "rejected_three",
+    "request": "Open Calculator and calculate 2+2",
+    "model": [
+      {
+        "tool": "click",
+        "arg": "1"
+      },
+      {
+        "tool": "click",
+        "arg": "2"
+      },
+      {
+        "tool": "click",
+        "arg": "3"
+      }
+    ],
+    "calls": [
+      {
+        "tool": "click",
+        "outcome": "REJECTED",
+        "arg": "1"
+      },
+      {
+        "tool": "observe",
+        "outcome": "OK"
+      },
+      {
+        "tool": "click",
+        "outcome": "REJECTED",
+        "arg": "2"
+      },
+      {
+        "tool": "observe",
+        "outcome": "OK"
+      },
+      {
+        "tool": "click",
+        "outcome": "REJECTED",
+        "arg": "3"
+      }
+    ],
+    "stop": "GOAL_MISMATCH_ACTION",
+    "answerContains": "GOAL_MISMATCH"
+  },
+  {
+    "id": "unknown_mutation",
+    "request": "synthetic",
+    "useGoal": false,
+    "model": [
+      {
+        "tool": "click",
+        "arg": "1"
+      }
+    ],
+    "calls": [
+      {
+        "tool": "click",
+        "outcome": "UNVERIFIED",
+        "text": "unknown outcome"
+      }
+    ],
+    "stop": "ACTION_UNVERIFIED",
+    "outcome": "UNKNOWN",
+    "answerContains": "unknown outcome"
+  },
+  {
+    "id": "denied_confirmation",
+    "request": "synthetic",
+    "useGoal": false,
+    "model": [
+      {
+        "tool": "click",
+        "arg": "1"
+      }
+    ],
+    "calls": [
+      {
+        "tool": "click",
+        "outcome": "DENIED",
+        "text": "denied"
+      }
+    ],
+    "stop": "ACTION_DENIED_UNCLASSIFIED",
+    "answerContains": "denied"
+  },
+  {
+    "id": "cancel_before",
+    "request": "synthetic",
+    "cancel": true,
+    "calls": [],
+    "stop": "CANCELLED",
+    "answerContains": "отменена"
+  },
+  {
+    "id": "read_only_cycle",
+    "request": "synthetic",
+    "useGoal": false,
+    "model": [
+      {
+        "tool": "observe",
+        "arg": ""
+      },
+      {
+        "tool": "observe",
+        "arg": ""
+      },
+      {
+        "tool": "observe",
+        "arg": ""
+      }
+    ],
+    "calls": [
+      {
+        "tool": "observe",
+        "outcome": "OK"
+      },
+      {
+        "tool": "observe",
+        "outcome": "OK"
+      },
+      {
+        "tool": "observe",
+        "outcome": "OK"
+      }
+    ],
+    "stop": "READ_ONLY_CYCLE",
+    "answerContains": "без прогресса"
+  },
+  {
+    "id": "step_limit",
+    "request": "synthetic",
+    "useGoal": false,
+    "maxSteps": 1,
+    "model": [
+      {
+        "tool": "observe",
+        "arg": ""
+      }
+    ],
+    "calls": [
+      {
+        "tool": "observe",
+        "outcome": "OK"
+      }
+    ],
+    "stop": "STEP_LIMIT",
+    "answerContains": "лимит шагов"
+  },
+  {
+    "id": "positive_open",
+    "request": "Открой Telegram",
+    "fast": [
+      {
+        "tool": "launch",
+        "arg": "org.telegram.messenger"
+      },
+      {
+        "finish": "synthetic completion"
+      }
+    ],
+    "calls": [
+      {
+        "tool": "apps",
+        "outcome": "OK"
+      },
+      {
+        "tool": "launch",
+        "outcome": "OK",
+        "arg": "org.telegram.messenger",
+        "pkg": "org.telegram.messenger"
+      }
+    ],
+    "verified": "verified launch",
+    "stop": "GOAL_VERIFIED",
+    "answerContains": "verified launch"
+  },
+  {
+    "id": "positive_verified_action",
+    "request": "Open Calculator and calculate 2+2",
+    "model": [
+      {
+        "tool": "click",
+        "arg": "1"
+      },
+      {
+        "finish": "synthetic completion"
+      }
+    ],
+    "calls": [
+      {
+        "tool": "click",
+        "outcome": "OK"
+      }
+    ],
+    "verified": "verified result",
+    "stop": "GOAL_VERIFIED",
+    "answerContains": "verified result",
+    "outcome": "OK_REPORTED"
+  },
+  {
+    "id": "positive_batch",
+    "request": "Open Calculator and calculate 2+2",
+    "model": [
+      {
+        "tool": "click",
+        "arg": "1"
+      }
+    ],
+    "calls": [
+      {
+        "tool": "click",
+        "outcome": "OK"
+      }
+    ],
+    "batch": "verified batch",
+    "stop": "BATCH_RETURN",
+    "answerContains": "verified batch"
+  },
+  {
+    "id": "positive_read",
+    "request": "synthetic",
+    "useGoal": false,
+    "model": [
+      {
+        "tool": "observe",
+        "arg": ""
+      },
+      {
+        "finish": "synthetic completion"
+      }
+    ],
+    "calls": [
+      {
+        "tool": "observe",
+        "outcome": "OK"
+      }
+    ],
+    "stop": "LEGACY_FINISH",
+    "answerContains": "synthetic completion",
+    "outcome": "READ_COMPLETED"
+  }
+]
