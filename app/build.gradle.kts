@@ -78,7 +78,20 @@ dependencies {
 }
  
 // Keep CI workflow unchanged; exercise the standalone synthetic fixture alongside the prototype.
-tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn(":proceduralapp:assembleDebug") }
+// Preserve the synthetic QA APK as an explicit attachment in the existing CI reports artifact.
+val proceduralQaSource = project(":proceduralapp").layout.buildDirectory.file("outputs/apk/debug/proceduralapp-debug.apk")
+val proceduralQaAttachment = layout.buildDirectory.file("reports/proceduralapp/proceduralapp-debug.apk")
+val stageProceduralQaApk by tasks.registering {
+    dependsOn(":proceduralapp:assembleDebug")
+    inputs.file(proceduralQaSource)
+    outputs.file(proceduralQaAttachment)
+    doLast {
+        val target = proceduralQaAttachment.get().asFile
+        target.parentFile.mkdirs()
+        proceduralQaSource.get().asFile.copyTo(target, overwrite = true)
+    }
+}
+tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn(stageProceduralQaApk) }
 tasks.matching { it.name == "testDebugUnitTest" }.configureEach { dependsOn(":proceduralapp:testDebugUnitTest") }
 // Supply the source root explicitly; tests must not depend on the runner's working directory.
 tasks.withType<Test>().configureEach {
