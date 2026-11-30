@@ -5,14 +5,30 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /** Synthetic executor replay, not device evidence. Every invocation must match the fixture. */
-class ReplayFixturesTest {
-    @Test fun replayAllFixtures() {
-        val input = checkNotNull(javaClass.getResourceAsStream("/replay/f0-baseline.json"))
-        val cases = input.bufferedReader().use { JSONArray(it.readText()) }
-        assertTrue(cases.length() >= 17)
-        for (i in 0 until cases.length()) replay(cases.getJSONObject(i))
+@RunWith(Parameterized::class)
+class ReplayFixturesTest(private val fixtureId: String, private val fixtureJson: String) {
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun fixtures(): List<Array<Any>> {
+            val input = checkNotNull(ReplayFixturesTest::class.java.getResourceAsStream("/replay/f0-baseline.json"))
+            val cases = input.bufferedReader().use { JSONArray(it.readText()) }
+            val items = (0 until cases.length()).map { cases.getJSONObject(it) }
+            require(items.size >= 30)
+            require(items.map { it.getString("id") }.distinct().size == items.size)
+            require(items.map { it.getString("stop") }.distinct().size >= 24)
+            return items.map { arrayOf<Any>(it.getString("id"), it.toString()) }
+        }
+    }
+
+    @Test fun replayFixture() {
+        val fixture = JSONObject(fixtureJson)
+        assertEquals(fixtureId, fixture.getString("id"))
+        replay(fixture)
     }
 
     private fun replay(f: JSONObject) {
@@ -29,7 +45,13 @@ class ReplayFixturesTest {
         val core = AgentCore(
             decide = {
                 assertTrue("$id unexpected model call", mi < model.length())
-                AgentProtocol.parse(model.getJSONObject(mi++).toString())
+                val decision = model.getJSONObject(mi++)
+                when (decision.optString("raise")) {
+                    "FORMAT" -> throw AgentFormatException("synthetic malformed output")
+                    "ERROR" -> error("synthetic inference error")
+                    "DENIED" -> throw AgentDenied("synthetic planner denied")
+                    else -> AgentProtocol.parse(decision.toString())
+                }
             },
             execute = { error("legacy executor not permitted") },
             cancelled = { f.optBoolean("cancel", false) },
@@ -52,6 +74,11 @@ class ReplayFixturesTest {
                     "FAILED" -> ToolOutcome.Failed(text)
                     "UNVERIFIED" -> ToolOutcome.Unverified(text)
                     "DENIED" -> throw AgentDenied(text)
+                    "PRE_DENIED" -> throw AgentPreDispatchDenied(text)
+                    "TIMEOUT" -> throw AgentUiTimeout()
+                    "ACCESSIBILITY_DISABLED" -> throw AgentAccessibilityDisabledDuringObservation()
+                    "UNAVAILABLE" -> throw AgentToolUnavailable(text)
+                    "ERROR" -> error(text)
                     "NEEDS_TAP" -> ToolOutcome.NeedsUserTap(text)
                     else -> error("$id unknown fixture outcome")
                 }
