@@ -285,6 +285,7 @@
  <button class="btn full" id="benchmarkStart">Сравнительный тест модели</button>
  <button class="btn full" id="nanoProbe">Проверить Gemini Nano (AICore)</button>
  <div class="settingsPair"><button class="btn" id="benchmarkLog">Журнал тестов</button><button class="btn" id="benchmarkShare">Поделиться</button></div>
+ <div class="settingsPair"><button class="btn" id="agentTraceLog">Журнал агента</button><button class="btn" id="agentTraceShare">Поделиться</button></div>
  <p class="smallNote">Тест запускается после подтверждения. Журнал остаётся локальным, пока ты сам не выберешь способ отправки.</p>
 </details>
 <div class="note">N.O.X · локальный ассистент</div>
@@ -880,7 +881,7 @@ for(const [id,op] of Object.entries({modelLoad:'model_load',modelImport:'model_i
  accessibilityPermission:'accessibility_permission',settingsGrants:'grants',phoneMcpSettings:'phone_mcp_settings',
  githubSettings:'github_settings',customConnectorSettings:'custom_connector_settings',
  searchSettings:'search_settings',benchmarkStart:'benchmark',
- benchmarkLog:'benchmark_log',benchmarkShare:'benchmark_share',nanoProbe:'nano_probe'}))$(id).onclick=()=>request(op);
+ benchmarkLog:'benchmark_log',benchmarkShare:'benchmark_share',agentTraceLog:'agent_trace_log',agentTraceShare:'agent_trace_share',nanoProbe:'nano_probe'}))$(id).onclick=()=>request(op);
 $('bgToggle').onclick=()=>request('background');
 $('btToggle').onclick=()=>request('bluetooth');
 toggleSetting('floatToggle','float_button');

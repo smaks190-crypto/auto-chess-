@@ -583,6 +583,8 @@ class MainActivity : ComponentActivity() {
         addButton(settings, "Проверить Gemini Nano (AICore)") { showNanoProbe() }
         addButton(settings, "Журнал тестов") { showBenchmarkLog() }
         addButton(settings, "Поделиться журналом") { shareBenchmarkLog() }
+        addButton(settings, "Журнал агента") { showAgentDiagnostics(false) }
+        addButton(settings, "Поделиться журналом агента") { showAgentDiagnostics(true) }
         addButton(settings, "Новый чат") { service?.newChat() }
         addButton(settings, "Очистить чат") {
             appDialog().setTitle("Очистить текущий чат?")
@@ -972,7 +974,7 @@ class MainActivity : ComponentActivity() {
         }
         val settingsOps = setOf("search_settings", "system_assistant", "overlay_permission", "accessibility_permission",
             "model_select", "model_gpu", "model_vision", "model_load", "model_import", "model_catalog",
-            "model_cancel", "model_delete", "model_unload", "benchmark", "benchmark_log", "benchmark_share", "nano_probe", "reduce_motion", "float_button")
+            "model_cancel", "model_delete", "model_unload", "benchmark", "benchmark_log", "benchmark_share", "agent_trace_log", "agent_trace_share", "nano_probe", "reduce_motion", "float_button")
         if (c.op.startsWith("chatgpt_")) {
             val allowed = when (c.op) {
                 "chatgpt_choice" -> webPage == "chat"
@@ -1023,6 +1025,8 @@ class MainActivity : ComponentActivity() {
             "nano_probe" -> { showNanoProbe(); return }
             "benchmark_log" -> { showBenchmarkLog(); return }
             "benchmark_share" -> { shareBenchmarkLog(); return }
+            "agent_trace_log" -> { showAgentDiagnostics(false); return }
+            "agent_trace_share" -> { showAgentDiagnostics(true); return }
             "reduce_motion", "float_button" -> {
                 prefs.edit().putBoolean(c.op, c.enabled).apply()
                 renderWeb(); return
@@ -1401,6 +1405,28 @@ class MainActivity : ComponentActivity() {
             if (isActive) runOnUiThread {
                 if (isVisible && !isDestroyed && dialog.isShowing) {
                     dialog.setMessage(result)
+                }
+            }
+        }
+    }
+
+    private fun showAgentDiagnostics(share: Boolean) {
+        val s = service ?: return
+        if (!topResumed || !DeviceInteraction.unlocked(this)) return
+        telemetryWorker.execute {
+            val report = runCatching { s.agentDiagnosticReport() }.getOrDefault("")
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !topResumed || !DeviceInteraction.unlocked(this)) return@runOnUiThread
+                if (report.isBlank()) {
+                    Toast.makeText(this, "Журнал агента пока пуст", Toast.LENGTH_SHORT).show()
+                } else if (share) {
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, report)
+                    }, "Поделиться журналом агента"))
+                } else {
+                    appDialog().setTitle("Журнал агента").setMessage(report.takeLast(30000))
+                        .setPositiveButton("Закрыть", null).show()
                 }
             }
         }

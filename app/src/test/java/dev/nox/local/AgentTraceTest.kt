@@ -7,7 +7,7 @@ class AgentTraceTest {
     @Test fun cancellationEmitsExactlyOneStop() {
         val events = mutableListOf<AgentTraceEvent>()
         val core = AgentCore(decide = { error("not called") }, execute = { error("not called") },
-            cancelled = { true }, diagnostic = { events.add(it) })
+            cancelled = { true }, diagnostic = { if (it !is AgentTraceEvent.PlannerCall) events.add(it) })
         assertEquals("Задача отменена.", core.run("private", ""))
         assertEquals(listOf(AgentTraceEvent.Stop(AgentStop.CANCELLED)), events)
     }
@@ -18,7 +18,7 @@ class AgentTraceTest {
         val core = AgentCore(decide = { AgentDecision.Tool("click", "1") },
             execute = { error("legacy") }, cancelled = { false },
             executeTyped = { calls++; ToolOutcome.Unverified("private screen") },
-            diagnostic = { events.add(it) })
+            diagnostic = { if (it !is AgentTraceEvent.PlannerCall) events.add(it) })
         assertEquals("private screen", core.run("private", ""))
         assertEquals(1, calls)
         assertEquals(listOf(AgentTraceEvent.Result(TraceTool.CLICK, TraceOutcome.UNKNOWN),
@@ -29,7 +29,7 @@ class AgentTraceTest {
         val events = mutableListOf<AgentTraceEvent>()
         val core = AgentCore(decide = { AgentDecision.Tool("observe", "") },
             execute = { error("legacy") }, cancelled = { false }, maxSteps = 1,
-            executeTyped = { ToolOutcome.Ok("private screen") }, diagnostic = { events.add(it) })
+            executeTyped = { ToolOutcome.Ok("private screen") }, diagnostic = { if (it !is AgentTraceEvent.PlannerCall) events.add(it) })
         assertTrue(core.run("private", "").contains("лимит шагов"))
         assertEquals(listOf(AgentTraceEvent.Result(TraceTool.OBSERVE, TraceOutcome.READ_COMPLETED),
             AgentTraceEvent.Stop(AgentStop.STEP_LIMIT)), events)
@@ -40,7 +40,7 @@ class AgentTraceTest {
         val events = mutableListOf<AgentTraceEvent>()
         val core = AgentCore(decide = { AgentDecision.Finish("secret") }, execute = { error("legacy") },
             cancelled = { false }, goal = GoalState(request),
-            executeTyped = { error("not called") }, diagnostic = { events.add(it) })
+            executeTyped = { error("not called") }, diagnostic = { if (it !is AgentTraceEvent.PlannerCall) events.add(it) })
         assertTrue(core.run(request, "").contains("не подтверждено"))
         assertEquals(listOf(AgentTraceEvent.Stop(AgentStop.UNSUPPORTED_GOAL)), events)
     }
@@ -68,5 +68,31 @@ class AgentTraceTest {
             AgentTraceEvent.result("launch", ToolOutcome.NeedsUserTap("x"), true).outcome)
         assertEquals(TraceOutcome.LAUNCH_RECHECK,
             AgentTraceEvent.result("launch", ToolOutcome.LaunchRecheck("x"), true).outcome)
+    }
+    @Test fun plannerCallsRecordLatencyAndNoPayload() {
+        val events = mutableListOf<AgentTraceEvent>()
+        var attempts = 0
+        val core = AgentCore(decide = {
+            if (++attempts == 1) throw AgentFormatException("secret")
+            AgentDecision.Finish("answer")
+        }, execute = { error("unused") }, cancelled = { false }, diagnostic = { events.add(it) })
+        assertEquals("answer", core.run("private", ""))
+        val calls = events.filterIsInstance<AgentTraceEvent.PlannerCall>()
+        assertEquals(listOf(PlannerCallOutcome.FORMAT_REJECTED, PlannerCallOutcome.RETURNED), calls.map { it.outcome })
+        assertTrue(calls.all { it.elapsedMs >= 0 && !it.json().contains("secret") })
+        assertEquals(1, events.filterIsInstance<AgentTraceEvent.Stop>().size)
+    }
+
+    @Test fun postDispatchRevocationIsNotPreDispatchDenial() {
+        val events = mutableListOf<AgentTraceEvent>()
+        var calls = 0
+        val core = AgentCore(decide = { AgentDecision.Tool("click", "1") },
+            execute = { error("unused") }, cancelled = { false },
+            executeTyped = { calls++; throw AgentPostDispatchDenied("revoked") },
+            diagnostic = { events.add(it) })
+        assertEquals("revoked", core.run("private", ""))
+        assertEquals(1, calls)
+        assertTrue(events.contains(AgentTraceEvent.Result(TraceTool.CLICK, TraceOutcome.POST_DISPATCH_OK_REPORTED)))
+        assertEquals(AgentTraceEvent.Stop(AgentStop.POST_DISPATCH_PLAN_REVOKED), events.last())
     }
 }

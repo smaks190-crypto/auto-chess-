@@ -727,6 +727,11 @@ class NoxService : Service() {
         }
     }
     internal val reportFile get() = File(filesDir, "benchmark.txt")
+    private val agentTraceJournal by lazy { AgentTraceJournal(File(filesDir, "agent-trace.jsonl")) }
+    internal fun agentDiagnosticReport(): String = listOf(
+        runCatching { agentTraceJournal.snapshot() }.getOrDefault(""),
+        DeviceTelemetry(applicationContext).exitReasons()
+    ).filter { it.isNotBlank() }.joinToString("\n")
 
     override fun onCreate() {
         super.onCreate()
@@ -2079,6 +2084,14 @@ class NoxService : Service() {
                     }
                 }
                 val executeGoal: ((String) -> AgentDecision) -> String = { decide ->
+                val traceModel = when {
+                    deterministic || inferredSearch != null -> TraceModel(TraceProvider.NONE, null, TraceBackend.NONE)
+                    cloud != null -> TraceModel(TraceProvider.OPENAI, cloud.slug, TraceBackend.REMOTE)
+                    config != null -> TraceModel(TraceProvider.LITERT, ModelDownload.catalog[config.index].key,
+                        if (config.gpu) TraceBackend.GPU else TraceBackend.CPU)
+                    else -> TraceModel(TraceProvider.UNKNOWN, null, TraceBackend.UNKNOWN)
+                }
+                val traceSession = TraceSession(journalId, traceModel, android.os.Process.myPid())
                 AgentCore(
                     decide = decide,
                     execute = { error("Legacy executor disabled") },
@@ -2091,7 +2104,12 @@ class NoxService : Service() {
                             if (action.name == "launch") traceMemory("after_launch")
                         }
                     },
-                    diagnostic = { event -> android.util.Log.i("NoxAgentTrace", event.json()) },
+                    diagnostic = { event ->
+                        android.util.Log.i("NoxAgentTrace", event.json())
+                        runCatching {
+                            agentTraceJournal.append(traceSession, event, System.currentTimeMillis(), SystemClock.elapsedRealtime())
+                        }.onFailure { android.util.Log.w("NoxAgentTrace", "diagnostic_write_failed") }
+                    },
                     trace = { event ->
                         android.util.Log.i("NoxAgent", event)
                         main.post {

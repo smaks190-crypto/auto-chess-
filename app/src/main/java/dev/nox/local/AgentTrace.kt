@@ -41,7 +41,10 @@ internal enum class AgentStop {
     ACTION_UNVERIFIED,
     LAUNCH_UNVERIFIED_SCREEN,
     PLANNER_UNAVAILABLE,
-    UNEXPECTED_EXIT
+    UNEXPECTED_EXIT,
+    POST_DISPATCH_PLAN_REVOKED,
+    UI_TIMEOUT,
+    ACCESSIBILITY_DISABLED
 }
 
 internal enum class TraceTool {
@@ -54,17 +57,21 @@ internal enum class TraceTool {
 /** Report only what the typed executor actually returned, not guessed dispatch/effect state. */
 internal enum class TraceOutcome {
     READ_COMPLETED, OK_REPORTED, LEGACY_OK, REJECTED_BEFORE_DISPATCH,
-    FAILURE_REPORTED, UNKNOWN, LAUNCH_RECHECK, NEEDS_USER_TAP
+    FAILURE_REPORTED, UNKNOWN, LAUNCH_RECHECK, NEEDS_USER_TAP, POST_DISPATCH_OK_REPORTED
 }
+
+internal enum class PlannerCallOutcome { RETURNED, FORMAT_REJECTED, DENIED, UNAVAILABLE, ERROR }
 
 internal sealed interface AgentTraceEvent {
     data class Stop(val code: AgentStop) : AgentTraceEvent
     data class Result(val tool: TraceTool, val outcome: TraceOutcome) : AgentTraceEvent
+    data class PlannerCall(val elapsedMs: Long, val outcome: PlannerCallOutcome) : AgentTraceEvent
 
     /** Closed vocabulary. No request, answer, arguments, package, or screen contents. */
     fun json(): String = when (this) {
         is Stop -> """{"ev":"stop","code":"${code.name}"}"""
         is Result -> """{"ev":"outcome","tool":"${tool.name}","outcome":"${outcome.name}"}"""
+        is PlannerCall -> """{"ev":"inference","modelRole":"TACTICAL","latencyMs":${elapsedMs.coerceAtLeast(0)},"outcome":"${outcome.name}","ttftMs":null,"inputTokens":null,"outputTokens":null}"""
     }
 
     companion object {

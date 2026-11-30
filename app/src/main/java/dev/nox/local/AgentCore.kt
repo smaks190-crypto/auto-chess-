@@ -20,6 +20,7 @@ internal class AgentAccessibilityDisabledDuringObservation : AgentDenied(
     observationCode = "ACCESSIBILITY_DISABLED"
 )
 internal class AgentUiTimeout : AgentDenied("Интерфейс не ответил вовремя. Результат действия неизвестен; задача остановлена без повтора.")
+internal class AgentPostDispatchDenied(message: String) : AgentDenied(message)
 internal class AgentFormatException(message: String) : IllegalArgumentException(message)
 internal class AgentToolUnavailable(message: String = "Управление экраном Нокс отключено в специальных возможностях. Открывать приложения можно и без него, но для чтения экрана и нажатий разрешение необходимо.") : IllegalStateException(message)
 
@@ -123,9 +124,37 @@ internal class AgentCore(
         val results = mutableListOf<String>()
         var lastOutcome: ToolOutcome? = null
         fun invokeTool(a: AgentDecision.Tool): ToolOutcome {
-            val outcome = executeTyped?.invoke(a) ?: ToolOutcome.legacy(execute(a))
+            val outcome = try { executeTyped?.invoke(a) ?: ToolOutcome.legacy(execute(a)) }
+            catch (e: AgentPostDispatchDenied) {
+                emit(AgentTraceEvent.Result(TraceTool.from(a.name), TraceOutcome.POST_DISPATCH_OK_REPORTED))
+                throw e
+            }
             emit(AgentTraceEvent.result(a.name, outcome, executeTyped != null))
             return outcome
+        }
+        fun timedDecision(prompt: String): AgentDecision {
+            val started = System.nanoTime()
+            var status = PlannerCallOutcome.ERROR
+            try {
+                return decide(prompt).also { status = PlannerCallOutcome.RETURNED }
+            } catch (e: AgentFormatException) {
+                status = PlannerCallOutcome.FORMAT_REJECTED
+                throw e
+            } catch (e: AgentDenied) {
+                status = PlannerCallOutcome.DENIED
+                throw e
+            } catch (e: ChatGptPlanningUnavailable) {
+                status = PlannerCallOutcome.UNAVAILABLE
+                throw e
+            } finally {
+                emit(AgentTraceEvent.PlannerCall((System.nanoTime() - started) / 1_000_000L, status))
+            }
+        }
+        fun deniedStop(e: AgentDenied, fallback: AgentStop): AgentStop = when (e) {
+            is AgentPostDispatchDenied -> AgentStop.POST_DISPATCH_PLAN_REVOKED
+            is AgentUiTimeout -> AgentStop.UI_TIMEOUT
+            is AgentAccessibilityDisabledDuringObservation -> AgentStop.ACCESSIBILITY_DISABLED
+            else -> fallback
         }
         var lastFailure: String? = null
         var consecutiveFailures = 0
@@ -154,7 +183,7 @@ internal class AgentCore(
             if (goal?.arithmetic == true && executeTyped != null && lastOutcome is ToolOutcome.Ok &&
                 !pendingGoalCorrection && maxSteps - step > 1) {
                 val batch = try { runVerifiedGoal(maxSteps - step - 1) }
-                catch (denied: AgentDenied) { return stop(AgentStop.BATCH_DENIED, denied.message ?: "Задача остановлена.") }
+                catch (denied: AgentDenied) { return stop(deniedStop(denied, AgentStop.BATCH_DENIED), denied.message ?: "Задача остановлена.") }
                 catch (_: Exception) { return stop(AgentStop.BATCH_ERROR, "Проверяемый цикл прерван; результат неизвестен. Повторять не буду.") }
                 if (batch != null) return stop(AgentStop.BATCH_RETURN, batch)
             }
@@ -221,12 +250,12 @@ internal class AgentCore(
                     "\nПредыдущий ответ отклонён валидатором JSON: " + formatError.take(180) +
                     "\nПопытка исправления " + attempt + " из 2. Ответь ЗАНОВО ровно одним корректным JSON-объектом по схеме. Никакого текста вне JSON."
                 try {
-                    action = decide(currentPrompt)
+                    action = timedDecision(currentPrompt)
                     break
                 } catch (e: AgentFormatException) {
                     formatError = e.message ?: "Некорректный формат ответа"
                 } catch (e: AgentDenied) {
-                    return stop(AgentStop.PLANNER_DENIED, e.message ?: "Задача остановлена.")
+                    return stop(deniedStop(e, AgentStop.PLANNER_DENIED), e.message ?: "Задача остановлена.")
                 } catch (e: ChatGptPlanningUnavailable) {
                     emit(AgentTraceEvent.Stop(AgentStop.PLANNER_UNAVAILABLE)); throw e
                 } catch (e: Exception) {
@@ -251,7 +280,7 @@ internal class AgentCore(
                             else "Задача остановлена: независимая проверка этой цели пока не поддерживается. Завершение не подтверждено.")
                     }
                     val verified = try { verifyFinish() }
-                    catch (e: AgentDenied) { return stop(AgentStop.FINISH_DENIED, e.message ?: "Задача остановлена.") }
+                    catch (e: AgentDenied) { return stop(deniedStop(e, AgentStop.FINISH_DENIED), e.message ?: "Задача остановлена.") }
                     catch (e: AgentToolUnavailable) { return stop(AgentStop.TOOL_UNAVAILABLE, e.message ?: "Служба отключена.") }
                     catch (_: Exception) { null }
                     if (cancelled()) return stop(AgentStop.CANCELLED, "Задача отменена.")
@@ -272,7 +301,7 @@ internal class AgentCore(
                         repeatedLaunches++
                         if (repeatedLaunches >= 3) return stop(AgentStop.LAUNCH_REPEAT_NO_PROGRESS, "Агент повторяет запуск без прогресса; завершение не подтверждено.")
                         val refreshed = try { invokeTool(AgentDecision.Tool("observe", "")) }
-                        catch (e: AgentDenied) { return stop(AgentStop.OBSERVATION_DENIED, e.message ?: "Задача остановлена.") }
+                        catch (e: AgentDenied) { return stop(deniedStop(e, AgentStop.OBSERVATION_DENIED), e.message ?: "Задача остановлена.") }
                         catch (e: AgentToolUnavailable) { return stop(AgentStop.TOOL_UNAVAILABLE, e.message ?: "Служба отключена.") }
                         catch (e: Exception) { return stop(AgentStop.OBSERVATION_ERROR, "Не удалось обновить экран: " + (e.message ?: "ошибка наблюдения")) }
                         if (refreshed !is ToolOutcome.Ok || refreshed.pkg != decision.arg)
@@ -285,7 +314,7 @@ internal class AgentCore(
                     val outcome = try {
                         invokeTool(decision)
                     } catch (denied: AgentDenied) {
-                        return stop(AgentStop.ACTION_DENIED_UNCLASSIFIED, denied.message ?: "Задача остановлена.")
+                        return stop(deniedStop(denied, AgentStop.ACTION_DENIED_UNCLASSIFIED), denied.message ?: "Задача остановлена.")
                     } catch (unavailable: AgentToolUnavailable) {
                         return stop(AgentStop.TOOL_UNAVAILABLE, unavailable.message ?: "Служба управления экраном отключена.")
                     } catch (e: Exception) {
@@ -306,7 +335,7 @@ internal class AgentCore(
                         // Refresh before replanning; never replay the rejected action automatically.
                         if (executeTyped != null && decision.name in setOf("click", "type", "scroll")) {
                             val refreshed = try { invokeTool(AgentDecision.Tool("observe", "")) }
-                            catch (e: AgentDenied) { return stop(AgentStop.OBSERVATION_DENIED, e.message ?: "Задача остановлена.") }
+                            catch (e: AgentDenied) { return stop(deniedStop(e, AgentStop.OBSERVATION_DENIED), e.message ?: "Задача остановлена.") }
                             catch (e: AgentToolUnavailable) { return stop(AgentStop.TOOL_UNAVAILABLE, e.message ?: "Служба отключена.") }
                             catch (e: Exception) { return stop(AgentStop.REJECT_REFRESH_FAILED, "Не удалось обновить экран после отказа: " + (e.message ?: "ошибка наблюдения").take(180)) }
                             if (refreshed !is ToolOutcome.Ok) return stop(AgentStop.REJECT_REFRESH_FAILED, refreshed.text)
@@ -346,7 +375,7 @@ internal class AgentCore(
                                 }
                                 lastObserved = firstLine.take(160)
                             } catch (e: AgentDenied) {
-                                return stop(AgentStop.OBSERVATION_DENIED, e.message ?: "Задача остановлена.")
+                                return stop(deniedStop(e, AgentStop.OBSERVATION_DENIED), e.message ?: "Задача остановлена.")
                             } catch (e: AgentToolUnavailable) {
                                 return stop(AgentStop.TOOL_UNAVAILABLE, e.message ?: "Специальные возможности Нокс отключены.")
                             } catch (e: Exception) {

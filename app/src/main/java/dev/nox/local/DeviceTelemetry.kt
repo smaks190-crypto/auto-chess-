@@ -1,6 +1,7 @@
 package dev.nox.local
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -59,6 +60,23 @@ internal class DeviceTelemetry(context: Context) {
             .put("batteryTemperature", temperature ?: JSONObject.NULL)
             .put("thermalStatus", thermal ?: JSONObject.NULL)
     }
+
+    /** Own package only. No descriptions, process names or trace contents are exported. */
+    fun exitReasons(): String = runCatching {
+        val manager = checkNotNull(app.getSystemService(ActivityManager::class.java))
+        val records = manager.getHistoricalProcessExitReasons(app.packageName, 0, 8).map { info ->
+            val kind = when (info.reason) {
+                ApplicationExitInfo.REASON_LOW_MEMORY -> ExitKind.LOW_MEMORY
+                ApplicationExitInfo.REASON_SIGNALED -> ExitKind.SIGNALED
+                ApplicationExitInfo.REASON_CRASH -> ExitKind.CRASH
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> ExitKind.CRASH_NATIVE
+                ApplicationExitInfo.REASON_ANR -> ExitKind.ANR
+                else -> ExitKind.OTHER
+            }
+            ExitRecord(info.pid, info.timestamp, info.reason, kind, info.status, info.pss, info.rss)
+        }
+        ExitReasonReport.format(records)
+    }.getOrElse { """{"ev":"process_exit_read_unavailable"}""" }
 
     companion object {
         /** Percentage of the CPU capacity of the reported available cores, not total system load. */

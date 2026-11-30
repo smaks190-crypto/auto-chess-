@@ -982,7 +982,7 @@ internal class AndroidAgentTools(
         } catch (e: Exception) { plan?.revoke(); throw e }
         if (plan != null) {
             if (outcome is ToolOutcome.Ok) {
-                if (!plan.verified()) throw AgentDenied("План потерял подтверждение. Задача остановлена.")
+                if (!plan.verified()) throw AgentPostDispatchDenied("План потерял подтверждение. Задача остановлена.")
             } else plan.revoke()
         }
         return outcome
