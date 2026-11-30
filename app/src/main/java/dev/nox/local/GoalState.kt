@@ -214,6 +214,18 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
         }
     }
 
+    /** Revalidation is read-only and cannot advance or mint a calculator permit.
+     * Preserve the exact observed formula field as well as its parsed value. */
+    fun sameArithmeticState(before: GoalObservation, fresh: GoalObservation, resource: String): Boolean {
+        if (!fastArithmetic || fresh.pkg != before.pkg || fresh.seq <= before.seq) return false
+        val originalField = before.nodes.singleOrNull { it.resource == FORMULA } ?: return false
+        val freshField = fresh.nodes.singleOrNull { it.resource == FORMULA } ?: return false
+        if (originalField != freshField || value(before) == null || value(before) != value(fresh)) return false
+        val remaining = approvedSequence(before) ?: return false
+        return remaining.firstOrNull() == resource && approvedSequence(fresh) == remaining &&
+            fastResource(fresh) == resource && reject(fresh, "click", resource) == null
+    }
+
     fun fastResource(o: GoalObservation): String? {
         if (!fastArithmetic || verifiedEqualsSeq != null || o.seq <= lastMutation) return null
         return wantedKey(o)?.let { KEY + it }

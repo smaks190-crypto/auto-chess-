@@ -834,6 +834,12 @@ internal class AndroidAgentTools(
             "Пока ты не нажмёшь его, приложение не открыто.")
     }
 
+    private fun Node.stabilityNode() = StabilityNode(id, path, label, hint, identity)
+
+    private fun arithmeticDelta(before: Screen, current: Screen, target: Node) =
+        stabilityDelta(before.nodes.map { it.stabilityNode() }, current.nodes.map { it.stabilityNode() },
+            before.pkg == current.pkg && before.window == current.window, target.stabilityNode())
+
     private fun actOnNode(action: AgentDecision.Tool, cloudSearchTyping: Boolean): ToolOutcome {
         val before = snapshot ?: return ToolOutcome.RejectedBeforeAction("Сначала используй observe")
         if (goal.arithmetic && !goal.allowsLaunch(before.pkg)) return ToolOutcome.RejectedBeforeAction("Нужен экран калькулятора.")
@@ -912,14 +918,19 @@ internal class AndroidAgentTools(
         val changeSignal = NoxNavigationService.uiChanges.begin(before.pkg, if (goal.arithmetic) before.window else null)
         var changeMarker = 0L
         try {
-        val accepted = try {
-            ui {
+        fun dispatchFrom(expected: Screen, recovered: Boolean): Boolean = ui {
                 require(permissions.allowed(before.pkg)) { "Разрешение отозвано" }
-                val current = readScreen()
+                val current = readScreen(verifyVisualPrivacy = recovered)
                 if (cloudSearchTyping && cloudTypeRole(current)?.first != target.id)
                     throw NodeChanged("SEARCH_NOT_UNIQUE")
-                val dispatchTarget = if (current == before) target else {
-                    if (!safeSearch) throw NodeChanged("SCREEN")
+                val dispatchTarget = if (current == expected) target else {
+                    if (!safeSearch) {
+                        if (plan != null && goal.exactArithmetic) {
+                            val delta = arithmeticDelta(expected, current, target)
+                            Log.i("NoxCapture", "arithmetic_delta " + delta)
+                        }
+                        throw NodeChanged("SCREEN")
+                    }
                     if (current.pkg != before.pkg || current.window != before.window)
                         throw NodeChanged("WINDOW")
                     val observed = goalObservation(current)
@@ -956,6 +967,32 @@ internal class AndroidAgentTools(
                     }
                 }
             }
+        val accepted = try {
+            dispatchWithSingleRebaseline(before,
+                canRecover = plan != null && safe && goal.exactArithmetic && action.name == "click",
+                rebaseline = {
+                    try {
+                        stableArithmeticRead(SystemClock::elapsedRealtime, ::pause,
+                            read = { budget -> ui(timeoutMillis = budget) { readScreen(verifyVisualPrivacy = true) } },
+                            eligible = { fresh ->
+                                val delta = arithmeticDelta(before, fresh, target)
+                                val candidate = fresh.nodes.singleOrNull { it.resource == target.resource }
+                                delta.sameShape && delta.targetUnchanged && candidate == target &&
+                                    plan?.allows(fresh.pkg, fresh.window, target.resource) == true &&
+                                    goal.sameArithmeticState(beforeGoal, goalObservation(fresh), target.resource)
+                            })
+                    } catch (_: AgentUiTimeout) {
+                        // This attempt was a read only; no platform action began.
+                        null
+                    }
+                },
+                beforeRevalidatedDispatch = {
+                    // Recheck the stop surface, then keep the strict full-screen
+                    // and live-node checks for the final dispatch.
+                    actionGate.before(narration)
+                    Log.i("NoxCapture", "arithmetic_stable_read rebaseline_ready=true")
+                },
+                dispatch = ::dispatchFrom)
         } catch (e: NodeChanged) {
             if (plan != null) {
                 plan.revoke()
