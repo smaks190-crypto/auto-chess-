@@ -7,12 +7,40 @@ internal data class StabilityNode(val id: String, val path: List<Int>, val label
         identity.copy(text = null, description = null) == other.identity.copy(text = null, description = null)
 }
 
+private val boundsPattern = Regex("""\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]""")
+
+private fun translation(before: String, after: String): Pair<Long, Long>? {
+    fun coordinates(value: String): List<Long>? {
+        val match = boundsPattern.matchEntire(value) ?: return null
+        return match.groupValues.drop(1).map { (it.toIntOrNull() ?: return null).toLong() }
+    }
+    val a = coordinates(before) ?: return null
+    val b = coordinates(after) ?: return null
+    if (a[2] <= a[0] || a[3] <= a[1] || b[2] <= b[0] || b[3] <= b[1]) return null
+    val dx = b[0] - a[0]
+    val dy = b[1] - a[1]
+    return (dx to dy).takeIf { b[2] - a[2] == dx && b[3] - a[3] == dy }
+}
+
+/** Positive proof of a common rigid translation, not arbitrary geometry changes.
+ * All other properties of every captured node, including private content, agree.
+ * Offsets are used only in memory and never logged. */
+internal fun rigidScreenTranslation(before: List<StabilityNode>, after: List<StabilityNode>): Boolean {
+    if (before.isEmpty() || before.size != after.size) return false
+    val offset = translation(before.first().identity.bounds, after.first().identity.bounds) ?: return false
+    if (offset == (0L to 0L)) return false
+    return before.zip(after).all { (a, b) ->
+        a == b.copy(identity = b.identity.copy(bounds = a.identity.bounds)) &&
+            translation(a.identity.bounds, b.identity.bounds) == offset
+    }
+}
+
 internal data class StabilityDelta(val beforeCount: Int, val afterCount: Int,
     val shapeChanges: Int, val contentChanges: Int, val textChanges: Int,
     val descriptionChanges: Int, val labelChanges: Int, val hintChanges: Int,
     val idChanges: Int, val pathChanges: Int, val boundsChanges: Int,
     val viewIdChanges: Int, val classChanges: Int, val capabilityChanges: Int,
-    val sameScope: Boolean, val targetUnchanged: Boolean) {
+    val sameScope: Boolean, val targetUnchanged: Boolean, val rigidTranslation: Boolean) {
     val sameShape: Boolean get() = sameScope && beforeCount == afterCount && shapeChanges == 0
 }
 
@@ -35,7 +63,8 @@ internal fun stabilityDelta(before: List<StabilityNode>, after: List<StabilityNo
             a.identity.copy(pkg = "", resource = "", cls = "", text = null, description = null, bounds = "") !=
                 b.identity.copy(pkg = "", resource = "", cls = "", text = null, description = null, bounds = "")
         },
-        sameScope, after.singleOrNull { it.identity.resource == target.identity.resource } == target)
+        sameScope, after.singleOrNull { it.identity.resource == target.identity.resource } == target,
+        sameScope && rigidScreenTranslation(before, after))
 }
 
 /** A read-only recovery, never a dispatch retry. Every observation must preserve

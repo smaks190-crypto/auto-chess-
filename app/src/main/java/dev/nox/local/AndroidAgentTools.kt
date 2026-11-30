@@ -929,7 +929,19 @@ internal class AndroidAgentTools(
                 val current = readScreen(verifyVisualPrivacy = recovered)
                 if (cloudSearchTyping && cloudTypeRole(current)?.first != target.id)
                     throw NodeChanged("SEARCH_NOT_UNIQUE")
-                val dispatchTarget = if (current == expected) target else {
+                val dispatchTarget = if (current == expected) {
+                    if (!recovered) target else {
+                        // Only the already-admitted target may be resolved in the
+                        // revalidated screen. Never reuse its old screen bounds.
+                        val fresh = current.nodes.singleOrNull { it.id == target.id && it.resource == target.resource }
+                            ?: throw NodeChanged("MISSING")
+                        val delta = arithmeticDelta(before, current, target)
+                        if (!((delta.sameShape && delta.targetUnchanged && fresh == target) || delta.rigidTranslation) ||
+                            fresh.identity.password || !fresh.enabled || !fresh.clickable || !fresh.identity.visible)
+                            throw NodeChanged("SCREEN")
+                        fresh
+                    }
+                } else {
                     if (!safeSearch) {
                         if (plan != null && goal.exactArithmetic) {
                             val delta = arithmeticDelta(expected, current, target)
@@ -983,7 +995,9 @@ internal class AndroidAgentTools(
                             eligible = { fresh ->
                                 val delta = arithmeticDelta(before, fresh, target)
                                 val candidate = fresh.nodes.singleOrNull { it.resource == target.resource }
-                                delta.sameShape && delta.targetUnchanged && candidate == target &&
+                                candidate != null && candidate.id == target.id && candidate.enabled &&
+                                    candidate.clickable && candidate.identity.visible && !candidate.identity.password &&
+                                    ((delta.sameShape && delta.targetUnchanged && candidate == target) || delta.rigidTranslation) &&
                                     plan?.allows(fresh.pkg, fresh.window, target.resource) == true &&
                                     goal.sameArithmeticState(beforeGoal, goalObservation(fresh), target.resource)
                             })
