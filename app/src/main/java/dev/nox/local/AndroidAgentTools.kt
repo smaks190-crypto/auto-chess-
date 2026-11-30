@@ -104,7 +104,12 @@ internal class AndroidAgentTools(
         private val structural = ScreenIdentity(pkg, window, nodes)
         override fun equals(other: Any?): Boolean = other is Screen && structural == other.structural
         override fun hashCode(): Int = structural.hashCode()
-        fun sameForAction(other: Screen): Boolean = this == other && compatibleGeometry(geometry, other.geometry)
+        fun sameForAction(other: Screen): Boolean =
+            exactScreenMatch(structural, other.structural, geometry, other.geometry)
+        fun recoveryMatches(other: Screen, target: Node, candidate: Node, explained: () -> Boolean): Boolean =
+            arithmeticRecoveryMatch(structural, other.structural, geometry, other.geometry, target, candidate,
+                candidate.enabled && candidate.clickable && candidate.identity.visible && !candidate.identity.password,
+                explained)
         // Freshness and optional diagnostic metadata do not change structural equality.
         val capturedAtMs = SystemClock.elapsedRealtime()
         fun describe(): String = buildString {
@@ -661,7 +666,10 @@ internal class AndroidAgentTools(
                 ProbeSample(elapsed, readMs, frame.nodes.size, frame.geometry.code, diff(previous, frame),
                     diff(first, frame), delta?.boundsChanges ?: 0, delta?.contentChanges ?: 0,
                     previous?.let { rootsComparable(it.geometry, frame.geometry) } == true,
-                    previous?.let { rootBoundsChanged(it.geometry, frame.geometry) } == true)
+                    previous?.let { rootBoundsChanged(it.geometry, frame.geometry) } == true,
+                    previous?.let { GeometryFieldMask.changes(it.geometry, frame.geometry) } ?: 0,
+                    delta?.rigidTranslation == true,
+                    previous?.let { arithmeticWindowEvidence(it, frame).explained } == true)
             })
     }
 
@@ -1045,10 +1053,9 @@ internal class AndroidAgentTools(
                         // revalidated screen. Never reuse its old screen bounds.
                         val fresh = current.nodes.singleOrNull { it.id == target.id && it.resource == target.resource }
                             ?: throw NodeChanged("MISSING")
-                        if (!(before.sameForAction(current) && fresh == target ||
-                            arithmeticWindowEvidence(before, current).explained) ||
-                            fresh.identity.password || !fresh.enabled || !fresh.clickable || !fresh.identity.visible)
-                            throw NodeChanged("SCREEN")
+                        if (!before.recoveryMatches(current, target, fresh) {
+                                arithmeticWindowEvidence(before, current).explained
+                            }) throw NodeChanged("SCREEN")
                         fresh
                     }
                 } else {
@@ -1077,9 +1084,7 @@ internal class AndroidAgentTools(
                     val liveGeometry = windowGeometry(freshRoot)
                     // Relocation still requires positive concrete proof; a missing
                     // optional reading cannot authorize it.
-                    if (before == current) {
-                        if (!compatibleGeometry(current.geometry, liveGeometry)) throw NodeChanged("WINDOW_GEOMETRY")
-                    } else if (current.geometry.value == null || current.geometry != liveGeometry)
+                    if (!recoveredGeometryMatches(before == current, current.geometry, liveGeometry))
                         throw NodeChanged("WINDOW_GEOMETRY")
                 }
                 val node = resolveNode(current, dispatchTarget)
@@ -1119,10 +1124,10 @@ internal class AndroidAgentTools(
                             read = { budget -> ui(timeoutMillis = budget) { readScreen(verifyVisualPrivacy = true) } },
                             eligible = { fresh ->
                                 val candidate = fresh.nodes.singleOrNull { it.resource == target.resource }
-                                candidate != null && candidate.id == target.id && candidate.enabled &&
-                                    candidate.clickable && candidate.identity.visible && !candidate.identity.password &&
-                                    ((before.sameForAction(fresh) && candidate == target) ||
-                                        arithmeticWindowEvidence(before, fresh).explained) &&
+                                candidate != null && candidate.id == target.id &&
+                                    before.recoveryMatches(fresh, target, candidate) {
+                                        arithmeticWindowEvidence(before, fresh).explained
+                                    } &&
                                     plan?.allows(fresh.pkg, fresh.window, target.resource) == true &&
                                     goal.sameArithmeticState(beforeGoal, goalObservation(fresh), target.resource)
                             }, skip = { it.geometry.unstable },

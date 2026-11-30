@@ -1,6 +1,6 @@
 # F1: целевая прокрутка и версии наблюдений
 
-База F0: 29e768e, CI 46479940012 success. F1a cafaf4f, CI 46481043335 success; F1b e6d3ab8, CI 46485276532 pending на момент подготовки. Устройство пока на F0; автоматический CI не доказывает физический эффект.
+База F0: 29e768e, CI 46479940012 success. F1a cafaf4f, CI 46481043335 success; F1b e6d3ab8, CI 46485276532 success. Устройство на 3d0600c, физически подтверждены проба и один арифметический прогон; T2/F1b acceptance ещё не завершена.
 
 ## T2: независимые контейнеры
 
@@ -47,3 +47,8 @@ Procedural Lab 0.2 сохраняет обычный T1, добавляет от
 
 ## Физическая проверка 3d0600c
 - F1 S24 2026-12-01: 3d0600c / CI 46508432531 success, 74 app JVM suites, 486 tests, no failures/errors/skips; ScreenDiagnosticsTest 8, ScreenProbeTest 4, AgentCoreTest 43, replay 33. Installed Dev 0.4.47-parallel code 52 SHA256 969af55716dd158bbdebacb1352abf2161aa9d49f81ecc0f8217f3fc9b8ec8e7, prior signer retained. Task 29 read-only probe after manual ADB foreground switch to Calculator: COMPLETE 20/20, provider NONE, stop GOAL_VERIFIED, sample span 1954 ms, total 5.471 s including target wait. All samples geometry OK, 24 nodes; changes at 121 ms (17 bounds, root changed), 253 ms (7 bounds, root unchanged), 648 ms (24 bounds, root changed), 755 ms (geometry only), no reported content changes; consecutive identical readings from 854 ms onward. No agent mutation/inference. Source of movement and uniform translation not established. Task 30 Gemma E2B CPU 42+19: six confirmed clicks, speculative hits 5, batch GOAL_VERIFIED 2693 ms, stop BATCH_RETURN, 14.025 s session, two native calls 5649/2748 ms, firstChunk 5257/1741 ms, SDK TTFT 5176/null; independent passive screenshot shows 61, Accessibility remains bound. No manual assistance during arithmetic. One successful run is not general reliability; F1 still requires multiple fresh arithmetic runs, T2 target-scroll physical acceptance, controlled cache/overlay comparisons, versioning device QA. Battery 15%; avoid prolonged device load.
+
+## Ревью Claude (HEAD 532c65f, read-only)
+- CI документационного коммита 46513859603 success. Первоначальные записи о contentChanges относятся к прежней реализации; с 9ba111d счётчики сравнивают попарно совпавшие id/path/pkg/resource/class, независимо от bounds; zip не доказывает полное равенство содержимого.
+- Неизвестно, что изменилось в геометрии на 755 мс. Не разрешаем конфликтную геометрию. Маска изменений: code=1, root availability=2, root bounds=4, window availability=8, window bounds=16, display=32, active=64, focused=128, application=256. Добавлены признаки строгого общего переноса и объяснённого окном переноса; только счётчики/флаги, без координат. Вынесены используемые исполнителем чистые проверки exact/recovery/live geometry, 5 JVM тестов. Совместимое изменение называется geometry_compatible_change. Новая проба завершится PROBE_COMPLETE, а не GOAL_VERIFIED; TaskJournal сохраняет verified только как подтверждённое завершение диагностической задачи, с явной пометкой, не как успех действия. Историческая задача 29 была помечена GOAL_VERIFIED в старом коде; не учитывать как успех агента.
+- Следом: контролируемая проба до/после одного ручного нажатия; отдельные cache/overlay A/B, 5–10 арифметических прогонов и T2, F1b device QA. Пока не выполнены. CI новой правки pending.

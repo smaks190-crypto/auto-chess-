@@ -1801,6 +1801,7 @@ class NoxService : Service() {
         val taskChat = chatId
         var actionId = resumedActionId
         var actionVerified = false
+        var diagnosticCompleted = false
         var actionDetail: String? = null
         var plannerInterrupted = false
         fun openAction(cloud: Boolean = false): Boolean {
@@ -1813,7 +1814,7 @@ class NoxService : Service() {
         fun finishRequest(answer: String, say: Boolean, kind: String = "other", durationMs: Long? = null) {
             if (inPlace) assistantReply = publicReplyText(answer)
             val actionState = when {
-                actionVerified -> "verified"
+                actionVerified || diagnosticCompleted -> "verified"
                 plannerInterrupted -> "interrupted"
                 else -> "failed"
             }
@@ -1857,8 +1858,9 @@ class NoxService : Service() {
                         .probeScreen(pkg)
                     if (!record(AgentTraceEvent.ScreenProbe(result)))
                         return@runTimedWork "Не удалось сохранить результат диагностики. Действия не выполнялись."
-                    actionVerified = result.complete
-                    end = if (result.complete) AgentStop.GOAL_VERIFIED
+                    diagnosticCompleted = result.complete
+                    if (diagnosticCompleted) actionDetail = "Диагностические наблюдения сохранены. Действия не выполнялись."
+                    end = if (result.complete) AgentStop.PROBE_COMPLETE
                         else if (result.end == ProbeEnd.CANCELLED) AgentStop.CANCELLED else AgentStop.OBSERVATION_ERROR
                     "Диагностика: " + result.samples.size + "/20 наблюдений, " + result.end.name +
                         ". Действия не выполнялись. Подробности в журнале агента."

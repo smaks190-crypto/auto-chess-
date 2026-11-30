@@ -12,6 +12,7 @@ Actual project: Kotlin, Android SDK 36 build, JDK 17 / Gradle 8.13 in CI. Packag
 | Android accessibility and execution | AndroidAgentTools.kt, NoxNavigationService (locate declaration), UiSafety.kt, EffectCheck.kt, AgentPermissionPolicy.kt, AgentActionGate.kt |
 | Device telemetry and model storage | DeviceTelemetry.kt, ModelStorage.kt, ModelDownload.kt, ResidentModel.kt |
 | Visual observation | PerceptionService.kt, PerceptionBuffer.kt, UiChangeRelay.kt |
+| F1 observation stability and diagnostics | ScreenDiagnostics.kt, ArithmeticStability.kt, ObservationVersions.kt, AgentTrace.kt, AgentTraceJournal.kt; docs/f1-acceptance-ru.md |
 | Tests / CI | app/src/test/java/dev/nox/local/, .github/workflows/android.yml (read-only for agents) |
 
 Model-based ordinary requests are distinct from narrow deterministic, independently verified operations. AndroidAgentTools owns fresh screen snapshots and actual actions; the model does not authorize them. The compact panel does not open N.O.X. chat automatically. Explicit unlocked device-control commands hand off to the guarded agent after the panel has been hidden; only requested app navigation is allowed. Ordinary chat answers remain in the panel. Exact supported current-chat Telegram drafting uses observe → type → independent verification, no model call. See source for lifecycle and exact predicates.
