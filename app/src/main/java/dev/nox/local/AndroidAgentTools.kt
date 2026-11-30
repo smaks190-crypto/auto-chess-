@@ -607,6 +607,7 @@ internal class AndroidAgentTools(
     private fun describeAfter(prefix: String, previous: Screen? = null,
                               changeSignal: UiChangeSignal? = null, changeMarker: Long = 0L,
                               expectedPackage: String? = previous?.pkg,
+                              stabilizeFrame: Boolean = false,
                               condition: (Screen) -> Boolean = { true }): ToolOutcome {
         // This runs on the agent worker. Only bounded, read-only captures are posted to main.
         check(Looper.myLooper() != Looper.getMainLooper()) { "Post-action settle must run off main" }
@@ -668,13 +669,18 @@ internal class AndroidAgentTools(
             var reads = 0
             var eventWakes = 0
             var fallbackWakes = 0
+            val publication = if (stabilizeFrame) StablePublication<Screen>() else null
             while (remaining() > 0L) {
                 checkActive()
                 reads++
                 val observed = read()
-                if (observed != null && remaining() > 0L && matches(observed)) {
-                    screen = observed
-                    break
+                if (remaining() > 0L) {
+                    val matched = if (publication == null) observed != null && matches(observed)
+                    else publication.accept(observed?.takeIf { it.nodes.isNotEmpty() }, ::matches)
+                    if (matched && remaining() > 0L) {
+                        screen = observed
+                        break
+                    }
                 }
                 if (remaining() == 0L) break
                 val wait = minOf(if (reason.startsWith("SERVICE_")) 200L else 120L, remaining())
@@ -694,7 +700,7 @@ internal class AndroidAgentTools(
                     marker = next
                 }
             }
-            Log.i("NoxCapture", "settle_event wakes=$eventWakes fallback=$fallbackWakes reads=$reads verified=" + (screen != null))
+            Log.i("NoxCapture", "settle_event wakes=$eventWakes fallback=$fallbackWakes reads=$reads stableRequired=$stabilizeFrame verified=" + (screen != null))
             checkActive()
             if (screen == null) {
                 snapshot = null
@@ -1015,7 +1021,8 @@ internal class AndroidAgentTools(
                 else "Android принял действие: " + actionText + ". Проверяй фактический результат."
             describeAfter(prefix,
                 if (goal.arithmetic) before else null,
-                changeSignal = changeSignal, changeMarker = changeMarker, expectedPackage = before.pkg) { after ->
+                changeSignal = changeSignal, changeMarker = changeMarker, expectedPackage = before.pkg,
+                stabilizeFrame = goal.exactArithmetic) { after ->
                 when {
                     goal.arithmetic -> goal.afterClick(beforeGoal, target.resource, goalObservation(after))
                     goal.searchNavigation && action.name == "type" -> {
@@ -1186,7 +1193,7 @@ internal class AndroidAgentTools(
                     }
                     val outcome = describeAfter("Запуск подтверждён: " + action.arg,
                         changeSignal = changeSignal, changeMarker = changeMarker,
-                        expectedPackage = action.arg) { it.pkg == action.arg }
+                        expectedPackage = action.arg, stabilizeFrame = goal.exactArithmetic) { it.pkg == action.arg }
                     if (outcome is ToolOutcome.Ok) {
                         expectedLaunch = null
                         return outcome

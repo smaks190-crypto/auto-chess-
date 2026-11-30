@@ -10,6 +10,8 @@ internal data class StabilityNode(val id: String, val path: List<Int>, val label
 internal data class StabilityDelta(val beforeCount: Int, val afterCount: Int,
     val shapeChanges: Int, val contentChanges: Int, val textChanges: Int,
     val descriptionChanges: Int, val labelChanges: Int, val hintChanges: Int,
+    val idChanges: Int, val pathChanges: Int, val boundsChanges: Int,
+    val resourceChanges: Int, val classChanges: Int, val capabilityChanges: Int,
     val sameScope: Boolean, val targetUnchanged: Boolean) {
     val sameShape: Boolean get() = sameScope && beforeCount == afterCount && shapeChanges == 0
 }
@@ -24,6 +26,15 @@ internal fun stabilityDelta(before: List<StabilityNode>, after: List<StabilityNo
         paired.count { (a, b) -> a.sameShape(b) && a.identity.description != b.identity.description },
         paired.count { (a, b) -> a.sameShape(b) && a.label != b.label },
         paired.count { (a, b) -> a.sameShape(b) && a.hint != b.hint },
+        paired.count { (a, b) -> a.id != b.id },
+        paired.count { (a, b) -> a.path != b.path },
+        paired.count { (a, b) -> a.identity.bounds != b.identity.bounds },
+        paired.count { (a, b) -> a.identity.resource != b.identity.resource },
+        paired.count { (a, b) -> a.identity.cls != b.identity.cls },
+        paired.count { (a, b) ->
+            a.identity.copy(pkg = "", resource = "", cls = "", text = null, description = null, bounds = "") !=
+                b.identity.copy(pkg = "", resource = "", cls = "", text = null, description = null, bounds = "")
+        },
         sameScope, after.singleOrNull { it.identity.resource == target.identity.resource } == target)
 }
 
@@ -62,4 +73,17 @@ internal fun <S : Any, R> dispatchWithSingleRebaseline(initial: S, canRecover: B
     val fresh = rebaseline() ?: throw e
     beforeRevalidatedDispatch()
     dispatch(fresh, true)
+}
+
+
+/** Require consecutive matching samples before publishing an arithmetic screen.
+ * A missing capture breaks continuity. Evaluate the semantic effect only on
+ * a stable frame: the verifier may record a successful equals operation. */
+internal class StablePublication<T : Any> {
+    private var previous: T? = null
+    fun accept(sample: T?, verify: (T) -> Boolean): Boolean {
+        val identical = sample != null && sample == previous
+        previous = sample
+        return identical && sample != null && verify(sample)
+    }
 }
