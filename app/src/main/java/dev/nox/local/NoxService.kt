@@ -1825,6 +1825,54 @@ class NoxService : Service() {
             finishAction(detail, actionState)
             complete(answer, say, kind, durationMs)
         }
+        if (image == null && document == null) screenProbePackage(text)?.let { pkg ->
+            // Explicit local diagnostic only; not a planner capability or persistent monitor.
+            if (resumedActionId != null || inPlace) {
+                finishRequest("Запусти диагностику из чата, затем открой указанное приложение.", false)
+                return
+            }
+            if (!openAction()) {
+                finishRequest("Не удалось сохранить диагностическую задачу.", false)
+                return
+            }
+            generationStop = GenerationStop.NONE
+            generating = true
+            if (!beginTaskForeground()) {
+                generating = false
+                finishRequest("Android не разрешил диагностику в фоне.", false)
+                return
+            }
+            val traceSession = TraceSession(requireNotNull(actionId),
+                TraceModel(TraceProvider.NONE, null, TraceBackend.NONE), android.os.Process.myPid())
+            runTimedWork("Открой указанное приложение для диагностики…", {
+                fun record(event: AgentTraceEvent): Boolean = runCatching {
+                    agentTraceJournal.append(traceSession, event,
+                        System.currentTimeMillis(), SystemClock.elapsedRealtime())
+                }.onFailure { android.util.Log.w("NoxAgentTrace", "probe_write_failed") }.isSuccess
+                var end = AgentStop.OBSERVATION_ERROR
+                try {
+                    if (!record(AgentTraceEvent.Start)) return@runTimedWork "Не удалось открыть журнал диагностики."
+                    val stop = { destroyed || generationCancelled || !unlocked() }
+                    val result = AndroidAgentTools(applicationContext, stop, announce = {})
+                        .probeScreen(pkg)
+                    if (!record(AgentTraceEvent.ScreenProbe(result)))
+                        return@runTimedWork "Не удалось сохранить результат диагностики. Действия не выполнялись."
+                    actionVerified = result.complete
+                    end = if (result.complete) AgentStop.GOAL_VERIFIED
+                        else if (result.end == ProbeEnd.CANCELLED) AgentStop.CANCELLED else AgentStop.OBSERVATION_ERROR
+                    "Диагностика: " + result.samples.size + "/20 наблюдений, " + result.end.name +
+                        ". Действия не выполнялись. Подробности в журнале агента."
+                } catch (_: AgentDenied) {
+                    end = AgentStop.CANCELLED
+                    "Диагностика остановлена. Действия не выполнялись."
+                } catch (_: Exception) {
+                    "Диагностика недоступна: проверь разрешение приложения и активное окно. Действия не выполнялись."
+                } finally { record(AgentTraceEvent.Stop(end)) }
+            }, { answer, duration ->
+                finishRequest(answer, speak && voiceToken == voiceEpoch, durationMs = duration)
+            })
+            return
+        }
         if (image == null && document == null) ExtraTools.parse(text)?.let { extra ->
             runExtra(extra, restricted = false, allowed = { unlocked() }) { answer, duration ->
                 finishRequest(answer, speak && voiceToken == voiceEpoch, durationMs = duration)

@@ -109,16 +109,21 @@ internal fun stabilityDelta(before: List<StabilityNode>, after: List<StabilityNo
  * the admitted goal and target. Two consecutive full-screen equal reads are
  * needed, within one bounded recovery window. */
 internal fun <T : Any> stableArithmeticRead(now: () -> Long, pause: (Long) -> Unit,
-    read: (Long) -> T, eligible: (T) -> Boolean): T? {
+    read: (Long) -> T, eligible: (T) -> Boolean,
+    skip: (T) -> Boolean = { false }, same: (T, T) -> Boolean = { a, b -> a == b }): T? {
     val deadline = now() + 600L
     var previous: T? = null
     repeat(4) { index ->
         val remaining = deadline - now()
         if (remaining <= 0L) return null
         val fresh = read(remaining)
-        if (now() >= deadline || !eligible(fresh) || now() >= deadline) return null
-        if (fresh == previous) return fresh
-        previous = fresh
+        if (now() >= deadline) return null
+        if (skip(fresh)) previous = null
+        else {
+            if (!eligible(fresh) || now() >= deadline) return null
+            if (previous?.let { same(it, fresh) } == true) return fresh
+            previous = fresh
+        }
         if (index < 3) {
             val wait = minOf(50L, deadline - now())
             if (wait <= 0L) return null
@@ -146,10 +151,10 @@ internal fun <S : Any, R> dispatchWithSingleRebaseline(initial: S, canRecover: B
 /** Require consecutive matching samples before publishing an arithmetic screen.
  * A missing capture breaks continuity. Evaluate the semantic effect only on
  * a stable frame: the verifier may record a successful equals operation. */
-internal class StablePublication<T : Any> {
+internal class StablePublication<T : Any>(private val same: (T, T) -> Boolean = { a, b -> a == b }) {
     private var previous: T? = null
     fun accept(sample: T?, verify: (T) -> Boolean): Boolean {
-        val identical = sample != null && sample == previous
+        val identical = sample != null && previous?.let { same(it, sample) } == true
         previous = sample
         return identical && sample != null && verify(sample)
     }
