@@ -10,6 +10,8 @@
 | Locked screen / public search | Issue #6 specifies restricted behavior. Not implemented; do not bypass unlock guard or claim a search/timer succeeded. |
 | OpenCode repeated context | One Opus session used 2,013,162 reported tokens (cache read/write zero), API HTTP 402 balance. No automatic paid retry. Verify provider-side caching/balance separately. |
 
+- Qwen 3.5 4B: first physical benchmark reportedly did not complete; cause UNKNOWN. F0 adds own-package process-exit report and local generation metrics. No new on-device reproduction yet. Compare cold/warm sessions, memory, native callback and deadline events; do not infer OOM from SIGNALED alone. See docs/f0-acceptance-ru.md.
+
 Keep this list current; mark an item fixed only with evidence. Do not paste private messages, contact names, screenshots, tokens or credentials.
 
 - Keyguard #6: new restricted panel + native timer implemented; requires actual S24 microphone, TTS, timer elapsed/alarm test with display off, and refusal of protected commands. Public search not implemented. Timer uses bounded partial wake lock for at most one hour; cannot guarantee persistence across process death, force-stop or reboot. Do not simulate system-clock success. Do not use UI Automator or change user rotation during physical tests.

@@ -80,3 +80,7 @@ dependencies {
 // Keep CI workflow unchanged; exercise the standalone synthetic fixture alongside the prototype.
 tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn(":proceduralapp:assembleDebug") }
 tasks.matching { it.name == "testDebugUnitTest" }.configureEach { dependsOn(":proceduralapp:testDebugUnitTest") }
+// Supply the source root explicitly; tests must not depend on the runner's working directory.
+tasks.withType<Test>().configureEach {
+    systemProperty("nox.mainSourceDir", layout.projectDirectory.dir("src/main").asFile.absolutePath)
+}

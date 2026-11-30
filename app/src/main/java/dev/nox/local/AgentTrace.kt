@@ -62,16 +62,32 @@ internal enum class TraceOutcome {
 
 internal enum class PlannerCallOutcome { RETURNED, FORMAT_REJECTED, DENIED, UNAVAILABLE, ERROR }
 
+internal enum class NativeInferenceRole { ROUTER, TACTICAL, VISUAL }
+internal enum class NativeInferenceOutcome { RETURNED, CANCELLED, TIMEOUT, CALLBACK_ERROR, INTERRUPTED, ERROR }
+
 internal sealed interface AgentTraceEvent {
     data class Stop(val code: AgentStop) : AgentTraceEvent
     data class Result(val tool: TraceTool, val outcome: TraceOutcome) : AgentTraceEvent
     data class PlannerCall(val elapsedMs: Long, val outcome: PlannerCallOutcome) : AgentTraceEvent
+    /** One actual local generation, distinct from a planner decision (which can retry). */
+    data class NativeInference(
+        val role: NativeInferenceRole,
+        val outcome: NativeInferenceOutcome,
+        val elapsedMs: Long,
+        val firstChunkMs: Long?,
+        val ttftMs: Long?,
+        val outputTokens: Int?,
+        val decodeTokensPerSecond: Double?,
+        val outputLimit: Int,
+        val thinkingBudget: Int
+    ) : AgentTraceEvent
 
     /** Closed vocabulary. No request, answer, arguments, package, or screen contents. */
     fun json(): String = when (this) {
         is Stop -> """{"ev":"stop","code":"${code.name}"}"""
         is Result -> """{"ev":"outcome","tool":"${tool.name}","outcome":"${outcome.name}"}"""
         is PlannerCall -> """{"ev":"inference","modelRole":"TACTICAL","latencyMs":${elapsedMs.coerceAtLeast(0)},"outcome":"${outcome.name}","ttftMs":null,"inputTokens":null,"outputTokens":null}"""
+        is NativeInference -> """{"ev":"native_inference","modelRole":"${role.name}","outcome":"${outcome.name}","latencyMs":${elapsedMs.coerceAtLeast(0)},"firstChunkMs":${firstChunkMs?.takeIf { it >= 0 }},"ttftMs":${ttftMs?.takeIf { it >= 0 }},"inputTokens":null,"outputTokens":${outputTokens?.takeIf { it > 0 }},"decodeTokensPerSecond":${decodeTokensPerSecond?.takeIf { it.isFinite() && it > 0 }},"outputLimit":$outputLimit,"thinkingBudget":$thinkingBudget}"""
     }
 
     companion object {

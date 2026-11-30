@@ -2000,9 +2000,23 @@ class NoxService : Service() {
             } else if (mode == RequestMode.AGENT) {
                 val journalId = actionId ?: taskJournal.start(taskChat, text, forceAgent, preferCloud)
                 main.post { if (!destroyed) showAction(journalId, text) }
+                val traceModel = when {
+                    deterministic -> TraceModel(TraceProvider.NONE, null, TraceBackend.NONE)
+                    cloud != null -> TraceModel(TraceProvider.OPENAI, cloud.slug, TraceBackend.REMOTE)
+                    config != null -> TraceModel(TraceProvider.LITERT, ModelDownload.catalog[config.index].key,
+                        if (config.gpu) TraceBackend.GPU else TraceBackend.CPU)
+                    else -> TraceModel(TraceProvider.UNKNOWN, null, TraceBackend.UNKNOWN)
+                }
+                val traceSession = TraceSession(journalId, traceModel, android.os.Process.myPid())
+                fun recordDiagnostic(event: AgentTraceEvent) {
+                    runCatching {
+                        android.util.Log.i("NoxAgentTrace", event.json())
+                        agentTraceJournal.append(traceSession, event, System.currentTimeMillis(), SystemClock.elapsedRealtime())
+                    }.onFailure { android.util.Log.w("NoxAgentTrace", "diagnostic_write_failed") }
+                }
                 val inferredSearch = if (!preferCloud && !deterministic && image == null && unlocked() &&
                     !originalGoal.arithmetic && !originalGoal.searchNavigation && !originalGoal.telegramDraftGoal &&
-                    !originalGoal.telegramOpenWrite) model.interpretSearch(text, stop) else null
+                    !originalGoal.telegramOpenWrite) model.interpretSearch(text, stop, ::recordDiagnostic) else null
                 val goal = inferredSearch?.let { GoalState(text, it) } ?: originalGoal
                 main.post {
                     if (!destroyed && generating && !generationCancelled) {
@@ -2084,14 +2098,6 @@ class NoxService : Service() {
                     }
                 }
                 val executeGoal: ((String) -> AgentDecision) -> String = { decide ->
-                val traceModel = when {
-                    deterministic || inferredSearch != null -> TraceModel(TraceProvider.NONE, null, TraceBackend.NONE)
-                    cloud != null -> TraceModel(TraceProvider.OPENAI, cloud.slug, TraceBackend.REMOTE)
-                    config != null -> TraceModel(TraceProvider.LITERT, ModelDownload.catalog[config.index].key,
-                        if (config.gpu) TraceBackend.GPU else TraceBackend.CPU)
-                    else -> TraceModel(TraceProvider.UNKNOWN, null, TraceBackend.UNKNOWN)
-                }
-                val traceSession = TraceSession(journalId, traceModel, android.os.Process.myPid())
                 AgentCore(
                     decide = decide,
                     execute = { error("Legacy executor disabled") },
@@ -2104,12 +2110,7 @@ class NoxService : Service() {
                             if (action.name == "launch") traceMemory("after_launch")
                         }
                     },
-                    diagnostic = { event ->
-                        android.util.Log.i("NoxAgentTrace", event.json())
-                        runCatching {
-                            agentTraceJournal.append(traceSession, event, System.currentTimeMillis(), SystemClock.elapsedRealtime())
-                        }.onFailure { android.util.Log.w("NoxAgentTrace", "diagnostic_write_failed") }
-                    },
+                    diagnostic = ::recordDiagnostic,
                     trace = { event ->
                         android.util.Log.i("NoxAgent", event)
                         main.post {
@@ -2198,6 +2199,7 @@ class NoxService : Service() {
                         }.getOrNull()
                     },
                     inspect = { analyze -> inspectFrame("local") { file, _ -> analyze(file) } },
+                    nativeObserver = ::recordDiagnostic,
                     block = executeGoal)
             } else if (cloud != null) {
                 generateCloudChat(text, cloud, context, stop, document).also {
