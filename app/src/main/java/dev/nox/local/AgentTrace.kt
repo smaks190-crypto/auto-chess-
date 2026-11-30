@@ -1,0 +1,88 @@
+package dev.nox.local
+
+/** Stable diagnostic codes; never infer a goal's success from an answer string. */
+internal enum class AgentStop {
+    TG_SEND_UNSUPPORTED,
+    CANCELLED,
+    BATCH_DENIED,
+    BATCH_ERROR,
+    BATCH_RETURN,
+    DEAD_END_CLICK,
+    DEAD_END_SEARCH,
+    DEAD_END_OPEN,
+    DEAD_END_TG_OPEN,
+    DEAD_END_TG_DRAFT,
+    PLANNER_DENIED,
+    PLANNER_ERROR,
+    PLANNER_FORMAT_EXHAUSTED,
+    LEGACY_FINISH,
+    FAILED_TOOL_FINISH,
+    FINISH_DENIED,
+    TOOL_UNAVAILABLE,
+    GOAL_VERIFIED,
+    GOAL_MISMATCH_FINISH,
+    UNVERIFIED_FINISH,
+    LAUNCH_REPEAT_NO_PROGRESS,
+    OBSERVATION_DENIED,
+    OBSERVATION_ERROR,
+    LAUNCH_SCREEN_CHANGED,
+    ACTION_DENIED_UNCLASSIFIED,
+    MUTATION_UNKNOWN,
+    OBSERVE_REJECTED,
+    GOAL_MISMATCH_ACTION,
+    REJECT_REFRESH_FAILED,
+    INTERRUPTED,
+    TG_DRAFT_TOOL_FAILED,
+    TOOL_FAILURE_REPEAT,
+    READ_ONLY_CYCLE,
+    STEP_LIMIT,
+    UNSUPPORTED_GOAL,
+    LAUNCH_NEEDS_TAP,
+    ACTION_UNVERIFIED,
+    LAUNCH_UNVERIFIED_SCREEN,
+    PLANNER_UNAVAILABLE,
+    UNEXPECTED_EXIT
+}
+
+internal enum class TraceTool {
+    APPS, LAUNCH, OBSERVE, CLICK, TYPE, SCROLL, BACK, HOME, VOLUME, OTHER;
+    companion object {
+        fun from(name: String): TraceTool = entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: OTHER
+    }
+}
+
+/** Report only what the typed executor actually returned, not guessed dispatch/effect state. */
+internal enum class TraceOutcome {
+    READ_COMPLETED, OK_REPORTED, LEGACY_OK, REJECTED_BEFORE_DISPATCH,
+    FAILURE_REPORTED, UNKNOWN, LAUNCH_RECHECK, NEEDS_USER_TAP
+}
+
+internal sealed interface AgentTraceEvent {
+    data class Stop(val code: AgentStop) : AgentTraceEvent
+    data class Result(val tool: TraceTool, val outcome: TraceOutcome) : AgentTraceEvent
+
+    /** Closed vocabulary. No request, answer, arguments, package, or screen contents. */
+    fun json(): String = when (this) {
+        is Stop -> """{"ev":"stop","code":"${code.name}"}"""
+        is Result -> """{"ev":"outcome","tool":"${tool.name}","outcome":"${outcome.name}"}"""
+    }
+
+    companion object {
+        fun result(name: String, outcome: ToolOutcome, typed: Boolean): Result {
+            val tool = TraceTool.from(name)
+            val status = when (outcome) {
+                is ToolOutcome.Ok -> when {
+                    !typed -> TraceOutcome.LEGACY_OK
+                    tool == TraceTool.APPS || tool == TraceTool.OBSERVE -> TraceOutcome.READ_COMPLETED
+                    else -> TraceOutcome.OK_REPORTED
+                }
+                is ToolOutcome.RejectedBeforeAction -> TraceOutcome.REJECTED_BEFORE_DISPATCH
+                is ToolOutcome.Failed -> TraceOutcome.FAILURE_REPORTED
+                is ToolOutcome.Unverified -> TraceOutcome.UNKNOWN
+                is ToolOutcome.LaunchRecheck -> TraceOutcome.LAUNCH_RECHECK
+                is ToolOutcome.NeedsUserTap -> TraceOutcome.NEEDS_USER_TAP
+            }
+            return Result(tool, status)
+        }
+    }
+}

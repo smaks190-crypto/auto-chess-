@@ -94,13 +94,39 @@ internal class AgentCore(
     private val executeTyped: ((AgentDecision.Tool) -> ToolOutcome)? = null,
     private val fastDecision: () -> AgentDecision? = { null },
     private val trace: (String) -> Unit = {},
-    private val runVerifiedGoal: (Int) -> String? = { null }
+    private val runVerifiedGoal: (Int) -> String? = { null },
+    private val diagnostic: (AgentTraceEvent) -> Unit = {}
 ) {
     fun run(request: String, history: String): String {
-        if (goal?.telegramSendRequested == true) return "Автоматическая отправка в Telegram пока не поддерживается. Сообщение не отправлено."
+        var stopped = false
+        fun emit(event: AgentTraceEvent) {
+            if (event is AgentTraceEvent.Stop) {
+                if (stopped) return
+                stopped = true
+            }
+            // Diagnostics must never change task behaviour.
+            runCatching { diagnostic(event) }
+        }
+        try {
+            return runInternal(request, history, ::emit)
+        } finally {
+            if (!stopped) emit(AgentTraceEvent.Stop(AgentStop.UNEXPECTED_EXIT))
+        }
+    }
+
+    private fun runInternal(request: String, history: String, emit: (AgentTraceEvent) -> Unit): String {
+        fun stop(code: AgentStop, answer: String): String {
+            emit(AgentTraceEvent.Stop(code))
+            return answer
+        }
+        if (goal?.telegramSendRequested == true) return stop(AgentStop.TG_SEND_UNSUPPORTED, "Автоматическая отправка в Telegram пока не поддерживается. Сообщение не отправлено.")
         val results = mutableListOf<String>()
         var lastOutcome: ToolOutcome? = null
-        fun invokeTool(a: AgentDecision.Tool) = executeTyped?.invoke(a) ?: ToolOutcome.legacy(execute(a))
+        fun invokeTool(a: AgentDecision.Tool): ToolOutcome {
+            val outcome = executeTyped?.invoke(a) ?: ToolOutcome.legacy(execute(a))
+            emit(AgentTraceEvent.result(a.name, outcome, executeTyped != null))
+            return outcome
+        }
         var lastFailure: String? = null
         var consecutiveFailures = 0
         var verifiedLaunch: String? = null
@@ -122,15 +148,15 @@ internal class AgentCore(
             else answer
         }
         repeat(maxSteps) { step ->
-            if (cancelled()) return "Задача отменена."
+            if (cancelled()) return stop(AgentStop.CANCELLED, "Задача отменена.")
             // Exact, independently verified goals may use a bounded local cycle.
             // Null means not admitted: the ordinary path remains unchanged.
             if (goal?.arithmetic == true && executeTyped != null && lastOutcome is ToolOutcome.Ok &&
                 !pendingGoalCorrection && maxSteps - step > 1) {
                 val batch = try { runVerifiedGoal(maxSteps - step - 1) }
-                catch (denied: AgentDenied) { return denied.message ?: "Задача остановлена." }
-                catch (_: Exception) { return "Проверяемый цикл прерван; результат неизвестен. Повторять не буду." }
-                if (batch != null) return batch
+                catch (denied: AgentDenied) { return stop(AgentStop.BATCH_DENIED, denied.message ?: "Задача остановлена.") }
+                catch (_: Exception) { return stop(AgentStop.BATCH_ERROR, "Проверяемый цикл прерван; результат неизвестен. Повторять не буду.") }
+                if (batch != null) return stop(AgentStop.BATCH_RETURN, batch)
             }
             // Only a typed, successful screen outcome can authorize a deterministic next decision.
             // Unknown outcomes stop below, and pre-action rejection requires fresh observation.
@@ -150,15 +176,15 @@ internal class AgentCore(
                 else -> null
             }
             if (goal?.explicitClick == true && executeTyped != null && step > 0 && action == null)
-                return "Не удалось однозначно найти кнопку или подтвердить нажатие. " + progressReport()
+                return stop(AgentStop.DEAD_END_CLICK, "Не удалось однозначно найти кнопку или подтвердить нажатие. " + progressReport())
             if (goal?.searchNavigation == true && executeTyped != null && step > 0 && action == null)
-                return "Не удалось однозначно выбрать приложение или продолжить поиск. " + progressReport()
+                return stop(AgentStop.DEAD_END_SEARCH, "Не удалось однозначно выбрать приложение или продолжить поиск. " + progressReport())
             if (goal?.directOpenTarget != null && executeTyped != null && step > 0 && action == null)
-                return "Не удалось однозначно найти или подтвердить запуск приложения. Уточни его название."
+                return stop(AgentStop.DEAD_END_OPEN, "Не удалось однозначно найти или подтвердить запуск приложения. Уточни его название.")
             if (goal?.telegramOpenWrite == true && executeTyped != null && step > 0 && action == null)
-                return "Не удалось однозначно найти или открыть Telegram. Сообщение не отправлено."
+                return stop(AgentStop.DEAD_END_TG_OPEN, "Не удалось однозначно найти или открыть Telegram. Сообщение не отправлено.")
             if (goal?.telegramDraftGoal == true && executeTyped != null && step > 0 && action == null)
-                return "Не удалось безопасно выбрать пустое поле сообщения в текущем чате Telegram. Открой нужный чат и проверь черновик."
+                return stop(AgentStop.DEAD_END_TG_DRAFT, "Не удалось безопасно выбрать пустое поле сообщения в текущем чате Telegram. Открой нужный чат и проверь черновик.")
             var formatError = ""
             if (action == null) {
             progress("Шаг " + (step + 1) + " · анализ")
@@ -190,7 +216,7 @@ internal class AgentCore(
                 results.lastOrNull()?.let { appendLine(it.take(7200)) }
             }
             for (attempt in 0..2) {
-                if (cancelled()) return "Задача отменена."
+                if (cancelled()) return stop(AgentStop.CANCELLED, "Задача отменена.")
                 val currentPrompt = if (attempt == 0) prompt else prompt +
                     "\nПредыдущий ответ отклонён валидатором JSON: " + formatError.take(180) +
                     "\nПопытка исправления " + attempt + " из 2. Ответь ЗАНОВО ровно одним корректным JSON-объектом по схеме. Никакого текста вне JSON."
@@ -200,43 +226,43 @@ internal class AgentCore(
                 } catch (e: AgentFormatException) {
                     formatError = e.message ?: "Некорректный формат ответа"
                 } catch (e: AgentDenied) {
-                    return e.message ?: "Задача остановлена."
+                    return stop(AgentStop.PLANNER_DENIED, e.message ?: "Задача остановлена.")
                 } catch (e: ChatGptPlanningUnavailable) {
-                    throw e
+                    emit(AgentTraceEvent.Stop(AgentStop.PLANNER_UNAVAILABLE)); throw e
                 } catch (e: Exception) {
-                    if (cancelled()) return "Задача отменена."
-                    return finish("Не удалось получить решение модели: " + (e.message ?: "ошибка генерации").take(180))
+                    if (cancelled()) return stop(AgentStop.CANCELLED, "Задача отменена.")
+                    return stop(AgentStop.PLANNER_ERROR, finish("Не удалось получить решение модели: " + (e.message ?: "ошибка генерации").take(180)))
                 }
             }
             }
-            val decision = action ?: return finish("Не удалось получить корректный JSON после трёх попыток. Последняя ошибка: " + formatError.take(180))
-            if (cancelled()) return "Задача отменена."
+            val decision = action ?: return stop(AgentStop.PLANNER_FORMAT_EXHAUSTED, finish("Не удалось получить корректный JSON после трёх попыток. Последняя ошибка: " + formatError.take(180)))
+            if (cancelled()) return stop(AgentStop.CANCELLED, "Задача отменена.")
             trace("step=${step + 1} decision=" + when (decision) {
                 is AgentDecision.Finish -> "finish"
                 is AgentDecision.Tool -> decision.name
             } + " supported=${goal?.supported}")
             when (decision) {
                 is AgentDecision.Finish -> {
-                    if (goal == null) return finish(decision.answer) // legacy simulated tool tests
-                    if (lastOutcome is ToolOutcome.Failed) return finish(decision.answer)
+                    if (goal == null) return stop(AgentStop.LEGACY_FINISH, finish(decision.answer)) // legacy simulated tool tests
+                    if (lastOutcome is ToolOutcome.Failed) return stop(AgentStop.FAILED_TOOL_FINISH, finish(decision.answer))
                     if (!goal.supported) {
                         trace("step=${step + 1} finish=unsupported_goal")
-                        return if (executeTyped != null) progressReport()
-                            else "Задача остановлена: независимая проверка этой цели пока не поддерживается. Завершение не подтверждено."
+                        return stop(AgentStop.UNSUPPORTED_GOAL, if (executeTyped != null) progressReport()
+                            else "Задача остановлена: независимая проверка этой цели пока не поддерживается. Завершение не подтверждено.")
                     }
                     val verified = try { verifyFinish() }
-                    catch (e: AgentDenied) { return e.message ?: "Задача остановлена." }
-                    catch (e: AgentToolUnavailable) { return e.message ?: "Служба отключена." }
+                    catch (e: AgentDenied) { return stop(AgentStop.FINISH_DENIED, e.message ?: "Задача остановлена.") }
+                    catch (e: AgentToolUnavailable) { return stop(AgentStop.TOOL_UNAVAILABLE, e.message ?: "Служба отключена.") }
                     catch (_: Exception) { null }
-                    if (cancelled()) return "Задача отменена."
+                    if (cancelled()) return stop(AgentStop.CANCELLED, "Задача отменена.")
                     trace("step=${step + 1} finish_verified=${verified != null}")
-                    if (verified != null) return verified
+                    if (verified != null) return stop(AgentStop.GOAL_VERIFIED, verified)
                     if (pendingGoalCorrection) {
-                        if (++goalRejections >= 3) return "GOAL_MISMATCH: агент не смог скорректировать выбор; завершение не подтверждено."
+                        if (++goalRejections >= 3) return stop(AgentStop.GOAL_MISMATCH_FINISH, "GOAL_MISMATCH: агент не смог скорректировать выбор; завершение не подтверждено.")
                         results.add("GOAL_REJECTED: завершение преждевременно. Действие не выполнено. Сделай observe и выбери необходимый шаг.")
                         return@repeat
                     }
-                    if (++rejectedFinishes >= 2) return "UNVERIFIED_FINISH: результат не подтверждён свежим экраном."
+                    if (++rejectedFinishes >= 2) return stop(AgentStop.UNVERIFIED_FINISH, "UNVERIFIED_FINISH: результат не подтверждён свежим экраном.")
                     results.add("Finish отклонён: цель не подтверждена. Обнови экран и продолжай только необходимые действия.")
                     return@repeat
                 }
@@ -244,13 +270,13 @@ internal class AgentCore(
                     val repeated = decision.name == "launch" && decision.arg == verifiedLaunch
                     if (repeated) {
                         repeatedLaunches++
-                        if (repeatedLaunches >= 3) return "Агент повторяет запуск без прогресса; завершение не подтверждено."
+                        if (repeatedLaunches >= 3) return stop(AgentStop.LAUNCH_REPEAT_NO_PROGRESS, "Агент повторяет запуск без прогресса; завершение не подтверждено.")
                         val refreshed = try { invokeTool(AgentDecision.Tool("observe", "")) }
-                        catch (e: AgentDenied) { return e.message ?: "Задача остановлена." }
-                        catch (e: AgentToolUnavailable) { return e.message ?: "Служба отключена." }
-                        catch (e: Exception) { return "Не удалось обновить экран: " + (e.message ?: "ошибка наблюдения") }
+                        catch (e: AgentDenied) { return stop(AgentStop.OBSERVATION_DENIED, e.message ?: "Задача остановлена.") }
+                        catch (e: AgentToolUnavailable) { return stop(AgentStop.TOOL_UNAVAILABLE, e.message ?: "Служба отключена.") }
+                        catch (e: Exception) { return stop(AgentStop.OBSERVATION_ERROR, "Не удалось обновить экран: " + (e.message ?: "ошибка наблюдения")) }
                         if (refreshed !is ToolOutcome.Ok || refreshed.pkg != decision.arg)
-                            return "Экран изменился; повторный запуск не выполнен. Завершение не подтверждено."
+                            return stop(AgentStop.LAUNCH_SCREEN_CHANGED, "Экран изменился; повторный запуск не выполнен. Завершение не подтверждено.")
                         lastOutcome = refreshed
                         results.add("Приложение уже открыто. Не запускай снова; выбери следующий шаг задачи.\n" + refreshed.text)
                         return@repeat
@@ -259,31 +285,31 @@ internal class AgentCore(
                     val outcome = try {
                         invokeTool(decision)
                     } catch (denied: AgentDenied) {
-                        return denied.message ?: "Задача остановлена."
+                        return stop(AgentStop.ACTION_DENIED_UNCLASSIFIED, denied.message ?: "Задача остановлена.")
                     } catch (unavailable: AgentToolUnavailable) {
-                        return unavailable.message ?: "Служба управления экраном отключена."
+                        return stop(AgentStop.TOOL_UNAVAILABLE, unavailable.message ?: "Служба управления экраном отключена.")
                     } catch (e: Exception) {
                         if (executeTyped != null && decision.name !in setOf("apps", "observe"))
-                            return "Результат действия неизвестен; повторять не буду. " + (e.message ?: e.javaClass.simpleName).take(200)
+                            return stop(AgentStop.MUTATION_UNKNOWN, "Результат действия неизвестен; повторять не буду. " + (e.message ?: e.javaClass.simpleName).take(200))
                         ToolOutcome.Failed("ERROR[TOOL_FAILED] " + (e.message ?: e.javaClass.simpleName).take(200))
                     }
-                    if (cancelled()) return "Задача отменена."
+                    if (cancelled()) return stop(AgentStop.CANCELLED, "Задача отменена.")
                     lastOutcome = outcome
                     trace("step=${step + 1} outcome=" + outcome.javaClass.simpleName)
                     val result = outcome.text
                     if (outcome is ToolOutcome.RejectedBeforeAction) {
-                        if (decision.name == "observe") return result
+                        if (decision.name == "observe") return stop(AgentStop.OBSERVE_REJECTED, result)
                         pendingGoalCorrection = true
                         if (++goalRejections >= 3)
-                            return "GOAL_MISMATCH: не удалось скорректировать выбор. " + result.lineSequence().first().take(240)
+                            return stop(AgentStop.GOAL_MISMATCH_ACTION, "GOAL_MISMATCH: не удалось скорректировать выбор. " + result.lineSequence().first().take(240))
                         // Rejections are pre-dispatch, but their captured node IDs may be stale.
                         // Refresh before replanning; never replay the rejected action automatically.
                         if (executeTyped != null && decision.name in setOf("click", "type", "scroll")) {
                             val refreshed = try { invokeTool(AgentDecision.Tool("observe", "")) }
-                            catch (e: AgentDenied) { return e.message ?: "Задача остановлена." }
-                            catch (e: AgentToolUnavailable) { return e.message ?: "Служба отключена." }
-                            catch (e: Exception) { return "Не удалось обновить экран после отказа: " + (e.message ?: "ошибка наблюдения").take(180) }
-                            if (refreshed !is ToolOutcome.Ok) return refreshed.text
+                            catch (e: AgentDenied) { return stop(AgentStop.OBSERVATION_DENIED, e.message ?: "Задача остановлена.") }
+                            catch (e: AgentToolUnavailable) { return stop(AgentStop.TOOL_UNAVAILABLE, e.message ?: "Служба отключена.") }
+                            catch (e: Exception) { return stop(AgentStop.REJECT_REFRESH_FAILED, "Не удалось обновить экран после отказа: " + (e.message ?: "ошибка наблюдения").take(180)) }
+                            if (refreshed !is ToolOutcome.Ok) return stop(AgentStop.REJECT_REFRESH_FAILED, refreshed.text)
                             lastOutcome = refreshed
                             results.add("GOAL_REJECTED: действие НЕ выполнено. Экран обновлён; выбери заново только по свежим ID, не завершай задачу.\\n" + refreshed.text.take(7200))
                         } else {
@@ -292,7 +318,7 @@ internal class AgentCore(
                         return@repeat
                     }
                     if (outcome is ToolOutcome.Unverified || outcome is ToolOutcome.NeedsUserTap)
-                        return result
+                        return stop(if (outcome is ToolOutcome.NeedsUserTap) AgentStop.LAUNCH_NEEDS_TAP else AgentStop.ACTION_UNVERIFIED, result)
                     if (outcome is ToolOutcome.LaunchRecheck) {
                         // A launch is not the end of a multi-step command. Only a verified
                         // Accessibility observation of the requested package allows the agent
@@ -301,13 +327,13 @@ internal class AgentCore(
                         var lastObserved = "Экран пока недоступен"
                         progress("Шаг " + (step + 1) + " · проверяю запуск приложения")
                         for (attempt in 0 until 5) {
-                            if (cancelled()) return "Задача отменена."
+                            if (cancelled()) return stop(AgentStop.CANCELLED, "Задача отменена.")
                             if (attempt > 0) {
                                 try {
                                     Thread.sleep(500L)
                                 } catch (_: InterruptedException) {
                                     Thread.currentThread().interrupt()
-                                    return "Задача прервана при проверке экрана."
+                                    return stop(AgentStop.INTERRUPTED, "Задача прервана при проверке экрана.")
                                 }
                             }
                             try {
@@ -320,16 +346,16 @@ internal class AgentCore(
                                 }
                                 lastObserved = firstLine.take(160)
                             } catch (e: AgentDenied) {
-                                return e.message ?: "Задача остановлена."
+                                return stop(AgentStop.OBSERVATION_DENIED, e.message ?: "Задача остановлена.")
                             } catch (e: AgentToolUnavailable) {
-                                return e.message ?: "Специальные возможности Нокс отключены."
+                                return stop(AgentStop.TOOL_UNAVAILABLE, e.message ?: "Специальные возможности Нокс отключены.")
                             } catch (e: Exception) {
                                 lastObserved = (e.message ?: e.javaClass.simpleName).take(160)
                             }
                         }
                         val screen = verifiedScreen
-                            ?: return "Android получил запрос на запуск, но экран «" + decision.arg +
-                                "» не подтверждён. Не выполнял дальнейшие действия. " + lastObserved
+                            ?: return stop(AgentStop.LAUNCH_UNVERIFIED_SCREEN, "Android получил запрос на запуск, но экран «" + decision.arg +
+                                "» не подтверждён. Не выполнял дальнейшие действия. " + lastObserved)
                         trace("step=${step + 1} launch_verified=true")
                         verifiedLaunch = decision.arg
                         observedLaunches++
@@ -343,12 +369,12 @@ internal class AgentCore(
                         return@repeat
                     }
                     if (outcome is ToolOutcome.Failed) {
-                        if (goal?.telegramDraftGoal == true) return "Действие не выполнено. " + outcome.text.take(260)
+                        if (goal?.telegramDraftGoal == true) return stop(AgentStop.TG_DRAFT_TOOL_FAILED, "Действие не выполнено. " + outcome.text.take(260))
                         val fingerprint = decision.name + ":" + decision.arg + ":" + result.take(150)
                         consecutiveFailures = if (fingerprint == lastFailure) consecutiveFailures + 1 else 1
                         lastFailure = fingerprint
                         if (consecutiveFailures >= 2)
-                            return "Повторная ошибка инструмента «" + decision.name + "». " + result.take(240)
+                            return stop(AgentStop.TOOL_FAILURE_REPEAT, "Повторная ошибка инструмента «" + decision.name + "». " + result.take(240))
                     } else {
                         consecutiveFailures = 0
                         lastFailure = null
@@ -367,7 +393,7 @@ internal class AgentCore(
                             val key = decision to result
                             val count = (readOnlyResults[key] ?: 0) + 1
                             readOnlyResults[key] = count
-                            if (count >= 3) return "Агент повторяет наблюдения без прогресса. Задача остановлена; завершение не подтверждено."
+                            if (count >= 3) return stop(AgentStop.READ_ONLY_CYCLE, "Агент повторяет наблюдения без прогресса. Задача остановлена; завершение не подтверждено.")
                         } else {
                             pendingGoalCorrection = false
                             goalRejections = 0
@@ -379,6 +405,6 @@ internal class AgentCore(
                 }
             }
         }
-        return finish("Достигнут лимит шагов. Завершение задачи не подтверждено.")
+        return stop(AgentStop.STEP_LIMIT, finish("Достигнут лимит шагов. Завершение задачи не подтверждено."))
     }
 }

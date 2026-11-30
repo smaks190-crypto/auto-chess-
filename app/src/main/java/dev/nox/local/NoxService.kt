@@ -2091,6 +2091,7 @@ class NoxService : Service() {
                             if (action.name == "launch") traceMemory("after_launch")
                         }
                     },
+                    diagnostic = { event -> android.util.Log.i("NoxAgentTrace", event.json()) },
                     trace = { event ->
                         android.util.Log.i("NoxAgent", event)
                         main.post {
