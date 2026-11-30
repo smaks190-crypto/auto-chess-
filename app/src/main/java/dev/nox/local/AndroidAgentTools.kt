@@ -38,6 +38,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** One instance per user task. Screen data and node handles never leave the device. */
 internal class AndroidAgentTools(
@@ -89,7 +90,8 @@ internal class AndroidAgentTools(
 
     private data class Node(val id: String, val path: List<Int>, val label: String, val kind: String,
         val resource: String, val hint: String, val bounds: String, val clickable: Boolean, val editable: Boolean,
-        val scrollable: Boolean, val enabled: Boolean, val identity: NodeIdentity)
+        val scrollable: Boolean, val enabled: Boolean, val identity: NodeIdentity,
+        val semanticState: NodeSemanticState? = null)
     private data class PlannerFrame(val screen: Screen, val stillAllowed: () -> Boolean)
     private data class PlannerProjection(val frame: PlannerFrame, val roles: Map<String, String>)
     private class VisualPlannerIdentity(private val screen: Screen) {
@@ -97,7 +99,8 @@ internal class AndroidAgentTools(
         override fun hashCode(): Int = screen.hashCode()
         override fun toString(): String = "VisualPlannerIdentity"
     }
-    private data class Screen(val pkg: String, val window: Int, val nodes: List<Node>) {
+    private data class Screen(val pkg: String, val window: Int, val nodes: List<Node>,
+        val geometry: WindowGeometry? = null) {
         // Not a primary-constructor property: freshness does not change content equality.
         val capturedAtMs = SystemClock.elapsedRealtime()
         fun describe(): String = buildString {
@@ -197,6 +200,22 @@ internal class AndroidAgentTools(
         Rect().also { node.getBoundsInScreen(it) }.toShortString(),
         node.isEnabled, node.isVisibleToUser, node.isPassword, node.isClickable, node.isEditable, node.isScrollable
     )
+    private fun semanticState(node: AccessibilityNodeInfo) = NodeSemanticState(
+        node.isCheckable, node.isChecked, node.isSelected, node.isFocused, node.stateDescription?.toString())
+
+    /** Only the already-authorized active window; never read other window contents. */
+    private fun windowGeometry(root: AccessibilityNodeInfo): WindowGeometry? {
+        if (Build.VERSION.SDK_INT < 34) return null
+        checkUiBudget()
+        val window = nav().windows.singleOrNull { it.id == root.windowId } ?: return null
+        val geometry = WindowGeometry(Rect().also { root.getBoundsInScreen(it) }.toShortString(),
+            Rect().also { window.getBoundsInScreen(it) }.toShortString(),
+            window.displayId, window.isActive, window.isFocused,
+            window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION)
+        checkUiBudget()
+        return geometry
+    }
+
     private fun resolveNode(before: Screen, target: Node): AccessibilityNodeInfo {
         activeUiBudget?.stage = "RESOLVE"
         val root = screenRoot() ?: throw NodeChanged("NO_ROOT")
@@ -242,6 +261,8 @@ internal class AndroidAgentTools(
         val pkg = root.packageName?.toString().orEmpty()
         require(permitted(pkg)) { "Этот экран не доступен агенту: " + pkg }
         require(permissions.allowed(pkg)) { "Нет разрешения на управление текущим приложением" }
+        // Scope the extra reads to the existing arithmetic recovery experiment.
+        val geometryAtStart = if (goal.exactArithmetic) windowGeometry(root) else null
         val nodes = mutableListOf<Node>()
         var visited = 0
         fun walk(n: AccessibilityNodeInfo, path: List<Int>) {
@@ -264,7 +285,7 @@ internal class AndroidAgentTools(
                     nodes.add(Node((nodes.size + 1).toString(), path, label,
                         key.cls.substringAfterLast('.').ifBlank { "View" },
                         key.resource, n.hintText?.toString()?.take(180).orEmpty(), key.bounds, key.clickable, key.editable,
-                        key.scrollable, key.enabled, key))
+                        key.scrollable, key.enabled, key, if (goal.exactArithmetic) semanticState(n) else null))
                 }
             }
             val children = n.childCount
@@ -281,7 +302,10 @@ internal class AndroidAgentTools(
         }
         walk(root, emptyList())
         checkUiBudget()
-        return Screen(pkg, root.windowId, nodes)
+        val geometryAtEnd = if (goal.exactArithmetic) screenRoot()?.takeIf {
+            it.windowId == root.windowId && it.packageName?.toString() == pkg
+        }?.let(::windowGeometry) else null
+        return Screen(pkg, root.windowId, nodes, geometryAtStart?.takeIf { it == geometryAtEnd })
         } finally {
             if (budget != null) budget.walkMs += SystemClock.elapsedRealtime() - started
         }
@@ -840,7 +864,11 @@ internal class AndroidAgentTools(
             "Пока ты не нажмёшь его, приложение не открыто.")
     }
 
-    private fun Node.stabilityNode() = StabilityNode(id, path, label, hint, identity)
+    private fun Node.stabilityNode() = StabilityNode(id, path, label, hint, identity, semanticState)
+
+    private fun arithmeticWindowEvidence(before: Screen, current: Screen) =
+        windowShiftEvidence(before.nodes.map { it.stabilityNode() }, current.nodes.map { it.stabilityNode() },
+            before.geometry, current.geometry, before.pkg == current.pkg && before.window == current.window)
 
     private fun arithmeticDelta(before: Screen, current: Screen, target: Node) =
         stabilityDelta(before.nodes.map { it.stabilityNode() }, current.nodes.map { it.stabilityNode() },
@@ -924,7 +952,10 @@ internal class AndroidAgentTools(
         val changeSignal = NoxNavigationService.uiChanges.begin(before.pkg, if (goal.arithmetic) before.window else null)
         var changeMarker = 0L
         try {
-        fun dispatchFrom(expected: Screen, recovered: Boolean): Boolean = ui {
+        fun dispatchFrom(expected: Screen, recovered: Boolean): Boolean {
+            val evidenceEvent = AtomicReference<AgentTraceEvent.GeometryMismatch?>()
+            return try {
+                ui {
                 require(permissions.allowed(before.pkg)) { "Разрешение отозвано" }
                 val current = readScreen(verifyVisualPrivacy = recovered)
                 if (cloudSearchTyping && cloudTypeRole(current)?.first != target.id)
@@ -936,7 +967,8 @@ internal class AndroidAgentTools(
                         val fresh = current.nodes.singleOrNull { it.id == target.id && it.resource == target.resource }
                             ?: throw NodeChanged("MISSING")
                         val delta = arithmeticDelta(before, current, target)
-                        if (!((delta.sameShape && delta.targetUnchanged && fresh == target) || delta.rigidTranslation) ||
+                        if (!((delta.sameShape && delta.targetUnchanged && fresh == target && before.geometry != null && before.geometry == current.geometry) ||
+                            arithmeticWindowEvidence(before, current).explained) ||
                             fresh.identity.password || !fresh.enabled || !fresh.clickable || !fresh.identity.visible)
                             throw NodeChanged("SCREEN")
                         fresh
@@ -946,6 +978,9 @@ internal class AndroidAgentTools(
                         if (plan != null && goal.exactArithmetic) {
                             val delta = arithmeticDelta(expected, current, target)
                             Log.i("NoxCapture", "arithmetic_delta " + delta)
+                            val evidence = arithmeticWindowEvidence(expected, current)
+                            Log.i("NoxCapture", "arithmetic_window " + evidence)
+                            evidenceEvent.set(AgentTraceEvent.GeometryMismatch(delta, evidence, recovered))
                         }
                         throw NodeChanged("SCREEN")
                     }
@@ -967,6 +1002,14 @@ internal class AndroidAgentTools(
                 val node = resolveNode(current, dispatchTarget)
                 // Strict identity check immediately before dispatch against the fresh selection.
                 withVerifiedNode(dispatchTarget.identity, identity(node)) {
+                    if (goal.exactArithmetic && dispatchTarget.semanticState != semanticState(node))
+                        throw NodeChanged("STATE")
+                    if (recovered) {
+                        val freshRoot = screenRoot() ?: throw NodeChanged("NO_ROOT")
+                        if (freshRoot.windowId != current.window || freshRoot.packageName?.toString() != current.pkg ||
+                            current.geometry != windowGeometry(freshRoot))
+                            throw NodeChanged("WINDOW_GEOMETRY")
+                    }
                     checkActive()
                     require(permissions.allowed(before.pkg)) { "Разрешение отозвано" }
                     checkUiBudget()
@@ -984,7 +1027,12 @@ internal class AndroidAgentTools(
                         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                     }
                 }
+                }
+            } finally {
+                // UI callback produces evidence only; journal I/O stays on agent worker.
+                evidenceEvent.get()?.let { event -> runCatching { diagnostic(event) } }
             }
+        }
         val accepted = try {
             dispatchWithSingleRebaseline(before,
                 canRecover = plan != null && safe && goal.exactArithmetic && action.name == "click",
@@ -997,7 +1045,8 @@ internal class AndroidAgentTools(
                                 val candidate = fresh.nodes.singleOrNull { it.resource == target.resource }
                                 candidate != null && candidate.id == target.id && candidate.enabled &&
                                     candidate.clickable && candidate.identity.visible && !candidate.identity.password &&
-                                    ((delta.sameShape && delta.targetUnchanged && candidate == target) || delta.rigidTranslation) &&
+                                    ((delta.sameShape && delta.targetUnchanged && candidate == target && before.geometry != null && before.geometry == fresh.geometry) ||
+                                        arithmeticWindowEvidence(before, fresh).explained) &&
                                     plan?.allows(fresh.pkg, fresh.window, target.resource) == true &&
                                     goal.sameArithmeticState(beforeGoal, goalObservation(fresh), target.resource)
                             })

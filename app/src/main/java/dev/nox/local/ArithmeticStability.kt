@@ -2,10 +2,17 @@ package dev.nox.local
 
 /** Diagnostic only: private labels, resources, paths and bounds never leave memory. */
 internal data class StabilityNode(val id: String, val path: List<Int>, val label: String,
-    val hint: String, val identity: NodeIdentity) {
+    val hint: String, val identity: NodeIdentity, val semanticState: NodeSemanticState? = null) {
     fun sameShape(other: StabilityNode): Boolean = id == other.id && path == other.path &&
         identity.copy(text = null, description = null) == other.identity.copy(text = null, description = null)
 }
+
+/** Additional state is compared in memory, never logged or exported. */
+internal data class NodeSemanticState(val checkable: Boolean, val checked: Boolean,
+    val selected: Boolean, val focused: Boolean, val stateDescription: String?)
+
+internal data class WindowGeometry(val rootBounds: String, val windowBounds: String,
+    val displayId: Int, val active: Boolean, val focused: Boolean, val application: Boolean)
 
 private val boundsPattern = Regex("""\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]""")
 
@@ -35,6 +42,33 @@ internal fun rigidScreenTranslation(before: List<StabilityNode>, after: List<Sta
     }
 }
 
+/** Distinguish a window-explained translation from cache disagreement or a resize.
+ * No raw positions, labels or deltas are emitted. */
+internal data class WindowShiftEvidence(val geometryAvailable: Boolean, val focusedApplication: Boolean,
+    val rootMoved: Boolean, val windowMoved: Boolean, val rootMatchesWindow: Boolean,
+    val explained: Boolean)
+
+internal fun windowShiftEvidence(before: List<StabilityNode>, after: List<StabilityNode>,
+    oldGeometry: WindowGeometry?, newGeometry: WindowGeometry?, sameScope: Boolean): WindowShiftEvidence {
+    val available = oldGeometry != null && newGeometry != null
+    val focused = oldGeometry != null && newGeometry != null && sameScope &&
+        oldGeometry.displayId == 0 && newGeometry.displayId == 0 &&
+        oldGeometry.active && oldGeometry.focused && oldGeometry.application &&
+        newGeometry.active && newGeometry.focused && newGeometry.application
+    val rootShift = if (available) translation(oldGeometry!!.rootBounds, newGeometry!!.rootBounds) else null
+    val windowShift = if (available) translation(oldGeometry!!.windowBounds, newGeometry!!.windowBounds) else null
+    val zero = 0L to 0L
+    val rootMoved = rootShift != null && rootShift != zero
+    val windowMoved = windowShift != null && windowShift != zero
+    val agrees = rootMoved && windowMoved && rootShift == windowShift
+    val nodeShift = if (before.isNotEmpty() && after.isNotEmpty())
+        translation(before.first().identity.bounds, after.first().identity.bounds) else null
+    val explained = focused && agrees && nodeShift == windowShift &&
+        before.all { it.semanticState != null } && after.all { it.semanticState != null } &&
+        rigidScreenTranslation(before, after)
+    return WindowShiftEvidence(available, focused, rootMoved, windowMoved, agrees, explained)
+}
+
 internal data class StabilityDelta(val beforeCount: Int, val afterCount: Int,
     val shapeChanges: Int, val contentChanges: Int, val textChanges: Int,
     val descriptionChanges: Int, val labelChanges: Int, val hintChanges: Int,
@@ -46,14 +80,18 @@ internal data class StabilityDelta(val beforeCount: Int, val afterCount: Int,
 
 internal fun stabilityDelta(before: List<StabilityNode>, after: List<StabilityNode>,
     sameScope: Boolean, target: StabilityNode): StabilityDelta {
+    fun sameNode(a: StabilityNode, b: StabilityNode) = a.id == b.id && a.path == b.path &&
+        a.identity.pkg == b.identity.pkg && a.identity.resource == b.identity.resource && a.identity.cls == b.identity.cls
     val paired = before.zip(after)
     return StabilityDelta(before.size, after.size,
         paired.count { (a, b) -> !a.sameShape(b) },
-        paired.count { (a, b) -> a.sameShape(b) && a != b },
-        paired.count { (a, b) -> a.sameShape(b) && a.identity.text != b.identity.text },
-        paired.count { (a, b) -> a.sameShape(b) && a.identity.description != b.identity.description },
-        paired.count { (a, b) -> a.sameShape(b) && a.label != b.label },
-        paired.count { (a, b) -> a.sameShape(b) && a.hint != b.hint },
+        paired.count { (a, b) -> sameNode(a, b) && (a.identity.text != b.identity.text ||
+            a.identity.description != b.identity.description || a.label != b.label ||
+            a.hint != b.hint || a.semanticState != b.semanticState) },
+        paired.count { (a, b) -> sameNode(a, b) && a.identity.text != b.identity.text },
+        paired.count { (a, b) -> sameNode(a, b) && a.identity.description != b.identity.description },
+        paired.count { (a, b) -> sameNode(a, b) && a.label != b.label },
+        paired.count { (a, b) -> sameNode(a, b) && a.hint != b.hint },
         paired.count { (a, b) -> a.id != b.id },
         paired.count { (a, b) -> a.path != b.path },
         paired.count { (a, b) -> a.identity.bounds != b.identity.bounds },
