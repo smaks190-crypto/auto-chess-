@@ -3,6 +3,7 @@
 This repository is smaks190-crypto/auto-chess-, working branch chatgpt/nox-agent-core, PR #5. Do not use N.O.X.-Project (separate project) as Android source. Code and verified CI/device evidence outrank old documentation.
 
 ## Start a task
+0. For Agent Core F0–F6 work, read the current progress in GitHub issue #8 and the relevant section of docs/agent-roadmap-ru.md. Proposed future phases are not completed work. Update the issue and PROJECT_STATE after verified milestones, distinguishing code, CI and physical acceptance.
 1. Read docs/PROJECT_STATE.md (short handoff). Read only the relevant section of docs/ARCHITECTURE.md, docs/DECISIONS.md or docs/KNOWN_ISSUES.md.
 2. Check current commit and worktree. Use GitHub MCP (nox_github) for PR, issue, CI and file history; use local source for edits. Sync only a clean worktree, fast-forward only (nox-dev sync).
 3. Inspect targeted symbols and ranges using grep/read. Do not read entire long files or unrelated designs. Avoid duplicate reads and redundant planning. For small fixes, edit immediately after the cause is established.
