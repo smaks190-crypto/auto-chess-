@@ -1135,28 +1135,49 @@ internal class AndroidAgentTools(
                 if (ok) describeAfter("Android принял навигацию.") else ToolOutcome.Unverified("Навигация не подтверждена Android.")
             }
             "scroll" -> {
-                val before = snapshot ?: error("Сначала используй observe")
+                val before = snapshot ?: return ToolOutcome.RejectedBeforeAction("Сначала используй observe")
+                val request = ScrollRequest.parse(action.arg)
+                    ?: return ToolOutcome.RejectedBeforeAction("Укажи down:ID или up:ID.")
+                val target = request.select(before.nodes, Node::id) {
+                    it.scrollable && it.enabled && it.identity.visible && !it.identity.password
+                } ?: return ToolOutcome.RejectedBeforeAction(
+                    "SCROLL_TARGET: выбери один доступный узел [scroll] по свежему ID.")
                 authorize(before.pkg)
-                val target = before.nodes.firstOrNull { it.scrollable && it.enabled } ?: error("Нет доступной прокрутки")
-                actionGate.before(if (action.arg == "down") "Листаю вниз." else "Листаю вверх.")
+                actionGate.before(if (request.down) "Листаю вниз." else "Листаю вверх.")
                 snapshot = null
-                val ok = try {
-                    ui {
-                        if (readScreen() != before) throw NodeChanged("SCREEN")
-                        val n = resolveNode(before, target)
-                        withVerifiedNode(target.identity, identity(n)) {
-                            checkActive()
-                            require(permissions.allowed(before.pkg)) { "Разрешение отозвано" }
-                            checkUiBudget()
-                            if (!n.isScrollable) throw NodeChanged("CAPABILITY")
-                            activeUiBudget?.stage = "DISPATCH"
-                            n.performAction(if (action.arg == "down") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+                val changeSignal = NoxNavigationService.uiChanges.begin(before.pkg, before.window)
+                var marker = 0L
+                try {
+                    val ok = try {
+                        ui {
+                            if (readScreen() != before) throw NodeChanged("SCREEN")
+                            val n = resolveNode(before, target)
+                            withVerifiedNode(target.identity, identity(n)) {
+                                checkActive()
+                                require(permissions.allowed(before.pkg)) { "Разрешение отозвано" }
+                                checkUiBudget()
+                                val direction = if (request.down) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                                    else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                                if (!n.isScrollable || n.actionList.none { it.id == direction })
+                                    throw NodeChanged("CAPABILITY")
+                                marker = changeSignal?.mark() ?: 0L
+                                activeUiBudget?.stage = "DISPATCH"
+                                n.performAction(direction)
+                            }
                         }
+                    } catch (e: NodeChanged) { return staleNode(e) }
+                    goal.mutation()
+                    if (!ok) return ToolOutcome.Unverified("Прокрутка не подтверждена Android.")
+                    val selected = ScrollObservation(target.path, target.identity)
+                    val previous = before.nodes.map { ScrollObservation(it.path, it.identity) }
+                    describeAfter("Наблюдается изменение содержимого выбранной области.", before,
+                        changeSignal = changeSignal, changeMarker = marker, expectedPackage = before.pkg) { after ->
+                        scrollContentChanged(selected, previous,
+                            after.nodes.map { ScrollObservation(it.path, it.identity) })
                     }
-                } catch (e: NodeChanged) { return staleNode(e) }
-                goal.mutation()
-                if (ok) describeAfter("Прокрутка принята.")
-                else ToolOutcome.Unverified("Прокрутка не подтверждена Android.")
+                } finally {
+                    if (changeSignal != null) NoxNavigationService.uiChanges.end(changeSignal)
+                }
             }
             "volume" -> {
                 confirmed("Изменить громкость устройства")

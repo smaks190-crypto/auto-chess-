@@ -37,7 +37,8 @@ internal object AgentProtocol {
             "launch" -> require(arg.matches(Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+"))) { "launch: нужен точный пакет из apps" }
             "observe", "home", "back" -> require(arg.isEmpty()) { "Для этого инструмента arg должен быть пустым" }
             "click", "type" -> require(arg.matches(Regex("[1-9][0-9]{0,2}"))) { "ID узла должен быть целым числом от 1 до 999" }
-            "scroll", "volume" -> require(arg == "up" || arg == "down") { "arg должен быть up или down" }
+            "scroll" -> require(ScrollRequest.parse(arg) != null) { "scroll: up:ID или down:ID; без ID только для единственного контейнера" }
+            "volume" -> require(arg == "up" || arg == "down") { "arg должен быть up или down" }
             else -> error("Неизвестный инструмент: " + name)
         }
         require(text.length <= 1000) { "text: больше 1000 символов" }
