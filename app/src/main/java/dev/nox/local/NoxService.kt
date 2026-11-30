@@ -2169,7 +2169,8 @@ class NoxService : Service() {
                                 if (pendingMutation)
                                     throw AgentDenied("Результат предыдущего действия не подтверждён. Проверь экран.")
                                 val anchor = tools.cloudWindowAnchor()
-                                val decision = try {
+                                val observation = tools.observationStamp()
+                                val rawDecision = try {
                                     decide(prompt)
                                 } catch (error: ChatGptPlanningUnavailable) {
                                     if (!error.retryable || stop()) throw error
@@ -2184,6 +2185,7 @@ class NoxService : Service() {
                                         throw AgentDenied("Экран изменился за время ожидания соединения. Действие не выполнено.")
                                     decide(prompt)
                                 }
+                                val decision = tools.bindDecision(observation, rawDecision)
                                 tools.verifyCloudDecision(anchor, decision)
                                 decision
                             }
@@ -2208,7 +2210,12 @@ class NoxService : Service() {
                     },
                     inspect = { analyze -> inspectFrame("local") { file, _ -> analyze(file) } },
                     nativeObserver = ::recordDiagnostic,
-                    block = executeGoal)
+                    block = { decide ->
+                        executeGoal { prompt ->
+                            val observation = tools.observationStamp()
+                            tools.bindDecision(observation, decide(prompt))
+                        }
+                    })
                 } finally {
                     // Setup/routing can fail before AgentCore has produced a terminal event.
                     if (!terminalRecorded) recordDiagnostic(AgentTraceEvent.Stop(AgentStop.PRE_CORE_EXIT))

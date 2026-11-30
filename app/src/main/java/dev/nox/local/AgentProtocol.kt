@@ -22,8 +22,10 @@ internal object AgentProtocol {
         val name = string("tool")
         val noArg = name in setOf("observe", "home", "back")
         val expected = if (name == "type") setOf("tool", "arg", "text") else setOf("tool", "arg")
-        val hasExpect = name == "click" && keys == expected + "expect"
-        require(keys == expected || hasExpect || (noArg && keys == setOf("tool"))) {
+        val hasObservation = ObservationVersions.requiresObservation(name) && "obs" in keys
+        val baseKeys = if (hasObservation) keys - "obs" else keys
+        val hasExpect = name == "click" && baseKeys == expected + "expect"
+        require(baseKeys == expected || hasExpect || (noArg && baseKeys == setOf("tool"))) {
             "Некорректный набор полей: ожидаются " + expected.joinToString(", ")
         }
         val arg = when {
@@ -48,6 +50,11 @@ internal object AgentProtocol {
             ExpectedNode(e.opt("field") as? String ?: error("expect.field должен быть строкой"),
                 e.opt("value") as? String ?: error("expect.value должен быть строкой"))
         } else null
-        return AgentDecision.Tool(name, arg, text, expectation)
+        val observation = if (hasObservation) {
+            val value = obj.opt("obs")
+            require(value is Int || value is Long) { "obs: нужна целочисленная версия" }
+            (value as Number).toLong().also { require(it > 0) { "obs: версия должна быть положительной" } }
+        } else null
+        return AgentDecision.Tool(name, arg, text, expectation, observation)
     }
 }

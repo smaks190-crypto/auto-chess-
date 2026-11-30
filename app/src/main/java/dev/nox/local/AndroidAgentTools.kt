@@ -59,7 +59,17 @@ internal class AndroidAgentTools(
     // Accessed only by tasks on the main thread.
     private var activeUiBudget: UiOperationBudget? = null
     private val apps = mutableMapOf<String, String>()
+    private val observationVersions = ObservationVersions()
     private var snapshot: Screen? = null
+        set(value) {
+            field = value
+            if (value == null) observationVersions.clear()
+            else observationVersions.publish(value.capturedAtMs)
+        }
+
+    fun observationStamp(): ObservationStamp? = observationVersions.current
+    fun bindDecision(anchor: ObservationStamp?, decision: AgentDecision): AgentDecision =
+        observationVersions.bind(anchor, decision)
     private var cloudClickIds = emptySet<String>()
     private var cloudTypeTarget: Pair<Screen, String>? = null
     private var cloudDecision: AgentDecision.Tool? = null
@@ -88,6 +98,8 @@ internal class AndroidAgentTools(
         override fun toString(): String = "VisualPlannerIdentity"
     }
     private data class Screen(val pkg: String, val window: Int, val nodes: List<Node>) {
+        // Not a primary-constructor property: freshness does not change content equality.
+        val capturedAtMs = SystemClock.elapsedRealtime()
         fun describe(): String = buildString {
             append("Активное приложение: ").append(pkg).append('\n')
             nodes.forEach { n ->
@@ -283,7 +295,9 @@ internal class AndroidAgentTools(
         kind, enabled, clickable, editable, identity.text)
     private fun goalObservation(screen: Screen) =
         GoalObservation(goal.sequence(), screen.pkg, screen.nodes.map { it.goalNode() })
-    private fun describeGoal(screen: Screen): String = screen.describe() +
+    private fun describeGoal(screen: Screen): String =
+        (if (snapshot === screen) observationStamp()?.let { "Версия наблюдения: ${it.version}\n" }.orEmpty() else "") +
+        screen.describe() +
         (goal.hint(goalObservation(screen))?.let { "\n" + it } ?: "")
 
     /** Opt in only for exact arithmetic goals with an already verified screen and
@@ -314,7 +328,8 @@ internal class AndroidAgentTools(
                 ?: return@runVerifiedResources VerifiedDispatch.Rejected
             if (!node.enabled || !node.clickable || !node.identity.visible || node.identity.password)
                 return@runVerifiedResources VerifiedDispatch.Rejected
-            when (execute(AgentDecision.Tool("click", node.id))) {
+            val action = AgentDecision.Tool("click", node.id, observationVersion = observationStamp()?.version)
+            when (execute(action)) {
                 is ToolOutcome.Ok -> {
                     val next = snapshot?.let { state(it) } ?: return@runVerifiedResources VerifiedDispatch.Unknown
                     if (next.state.remaining != previous.state.remaining.drop(1))
@@ -339,6 +354,11 @@ internal class AndroidAgentTools(
      *  The ordinary executor still checks permission, veto, identity and postcondition.
      */
     fun fastDecision(): AgentDecision? {
+        val anchor = observationStamp()
+        return fastDecisionUnbound()?.let { bindDecision(anchor, it) }
+    }
+
+    private fun fastDecisionUnbound(): AgentDecision? {
         if (goal.explicitClick) {
             val current = snapshot
             if (current == null) return if (goal.hasLaunched) null
@@ -997,6 +1017,12 @@ internal class AndroidAgentTools(
     fun execute(action: AgentDecision.Tool): ToolOutcome {
         checkActive()
         if (action.name in setOf("apps", "observe")) return executeAllowed(action)
+        if (ObservationVersions.requiresObservation(action.name) &&
+            !observationVersions.accepts(action.observationVersion)) {
+            cloudDecision = null
+            return ToolOutcome.RejectedBeforeAction(
+                "STALE_OBSERVATION: действие не выполнено. Сделай observe и выбери узел заново.")
+        }
         val fromCloud = action === cloudDecision
         if (fromCloud) {
             cloudDecision = null
