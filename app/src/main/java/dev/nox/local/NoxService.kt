@@ -2008,12 +2008,19 @@ class NoxService : Service() {
                     else -> TraceModel(TraceProvider.UNKNOWN, null, TraceBackend.UNKNOWN)
                 }
                 val traceSession = TraceSession(journalId, traceModel, android.os.Process.myPid())
+                var terminalRecorded = false
                 fun recordDiagnostic(event: AgentTraceEvent) {
+                    if (event is AgentTraceEvent.Stop) {
+                        if (terminalRecorded) return
+                        terminalRecorded = true
+                    }
                     runCatching {
                         android.util.Log.i("NoxAgentTrace", event.json())
                         agentTraceJournal.append(traceSession, event, System.currentTimeMillis(), SystemClock.elapsedRealtime())
                     }.onFailure { android.util.Log.w("NoxAgentTrace", "diagnostic_write_failed") }
                 }
+                recordDiagnostic(AgentTraceEvent.Start)
+                try {
                 val inferredSearch = if (!preferCloud && !deterministic && image == null && unlocked() &&
                     !originalGoal.arithmetic && !originalGoal.searchNavigation && !originalGoal.telegramDraftGoal &&
                     !originalGoal.telegramOpenWrite) model.interpretSearch(text, stop, ::recordDiagnostic) else null
@@ -2063,7 +2070,7 @@ class NoxService : Service() {
                             else -> Unit
                         }
                     },
-                    cloudRequest = if (preferCloud) text else "")
+                    cloudRequest = if (preferCloud) text else "", diagnostic = ::recordDiagnostic)
                 val inspected = mutableSetOf<Any>()
                 val plannerVision = config?.takeIf { it.vision } ?: availableVisionModel()
                 fun eligibleFrame(): Any? {
@@ -2182,6 +2189,7 @@ class NoxService : Service() {
                             }
                         }
                     } catch (error: ChatGptPlanningUnavailable) {
+                        recordDiagnostic(AgentTraceEvent.Stop(AgentStop.PLANNER_UNAVAILABLE))
                         plannerInterrupted = error.retryable
                         actionDetail = error.message
                         error.message ?: "Планирование с ChatGPT остановлено."
@@ -2201,6 +2209,10 @@ class NoxService : Service() {
                     inspect = { analyze -> inspectFrame("local") { file, _ -> analyze(file) } },
                     nativeObserver = ::recordDiagnostic,
                     block = executeGoal)
+                } finally {
+                    // Setup/routing can fail before AgentCore has produced a terminal event.
+                    if (!terminalRecorded) recordDiagnostic(AgentTraceEvent.Stop(AgentStop.PRE_CORE_EXIT))
+                }
             } else if (cloud != null) {
                 generateCloudChat(text, cloud, context, stop, document).also {
                     if (document == null && it.isNotBlank() && !stop()) replyKind = cloud.replyKind

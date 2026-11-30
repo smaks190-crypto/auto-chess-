@@ -20,6 +20,8 @@ internal class AgentAccessibilityDisabledDuringObservation : AgentDenied(
     observationCode = "ACCESSIBILITY_DISABLED"
 )
 internal class AgentUiTimeout : AgentDenied("Интерфейс не ответил вовремя. Результат действия неизвестен; задача остановлена без повтора.")
+/** Only use where the current operation demonstrably has not been dispatched. */
+internal class AgentPreDispatchDenied(message: String = "Действие отменено пользователем. Задача остановлена.") : AgentDenied(message)
 internal class AgentPostDispatchDenied(message: String) : AgentDenied(message)
 internal class AgentFormatException(message: String) : IllegalArgumentException(message)
 internal class AgentToolUnavailable(message: String = "Управление экраном Нокс отключено в специальных возможностях. Открывать приложения можно и без него, но для чтения экрана и нажатий разрешение необходимо.") : IllegalStateException(message)
@@ -128,6 +130,21 @@ internal class AgentCore(
             catch (e: AgentPostDispatchDenied) {
                 emit(AgentTraceEvent.Result(TraceTool.from(a.name), TraceOutcome.POST_DISPATCH_OK_REPORTED))
                 throw e
+            } catch (e: AgentPreDispatchDenied) {
+                emit(AgentTraceEvent.Result(TraceTool.from(a.name), TraceOutcome.FORBIDDEN_BEFORE_DISPATCH))
+                throw e
+            } catch (e: AgentDenied) {
+                val outcome = if (e is AgentUiTimeout || e is AgentAccessibilityDisabledDuringObservation)
+                    TraceOutcome.UNKNOWN else TraceOutcome.DENIAL_PHASE_UNKNOWN
+                emit(AgentTraceEvent.Result(TraceTool.from(a.name), outcome))
+                throw e
+            } catch (e: Exception) {
+                // A read failure is not proof of a failed mutation; an arbitrary executor
+                // exception likewise cannot prove that a mutation did not happen.
+                val outcome = if (a.name in setOf("apps", "observe")) TraceOutcome.READ_ERROR
+                    else TraceOutcome.UNKNOWN
+                emit(AgentTraceEvent.Result(TraceTool.from(a.name), outcome))
+                throw e
             }
             emit(AgentTraceEvent.result(a.name, outcome, executeTyped != null))
             return outcome
@@ -151,6 +168,7 @@ internal class AgentCore(
             }
         }
         fun deniedStop(e: AgentDenied, fallback: AgentStop): AgentStop = when (e) {
+            is AgentPreDispatchDenied -> AgentStop.PRE_DISPATCH_DENIED
             is AgentPostDispatchDenied -> AgentStop.POST_DISPATCH_PLAN_REVOKED
             is AgentUiTimeout -> AgentStop.UI_TIMEOUT
             is AgentAccessibilityDisabledDuringObservation -> AgentStop.ACCESSIBILITY_DISABLED

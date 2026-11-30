@@ -44,7 +44,9 @@ internal enum class AgentStop {
     UNEXPECTED_EXIT,
     POST_DISPATCH_PLAN_REVOKED,
     UI_TIMEOUT,
-    ACCESSIBILITY_DISABLED
+    ACCESSIBILITY_DISABLED,
+    PRE_DISPATCH_DENIED,
+    PRE_CORE_EXIT
 }
 
 internal enum class TraceTool {
@@ -57,7 +59,8 @@ internal enum class TraceTool {
 /** Report only what the typed executor actually returned, not guessed dispatch/effect state. */
 internal enum class TraceOutcome {
     READ_COMPLETED, OK_REPORTED, LEGACY_OK, REJECTED_BEFORE_DISPATCH,
-    FAILURE_REPORTED, UNKNOWN, LAUNCH_RECHECK, NEEDS_USER_TAP, POST_DISPATCH_OK_REPORTED
+    FAILURE_REPORTED, UNKNOWN, LAUNCH_RECHECK, NEEDS_USER_TAP, POST_DISPATCH_OK_REPORTED,
+    FORBIDDEN_BEFORE_DISPATCH, DENIAL_PHASE_UNKNOWN, READ_ERROR
 }
 
 internal enum class PlannerCallOutcome { RETURNED, FORMAT_REJECTED, DENIED, UNAVAILABLE, ERROR }
@@ -66,7 +69,9 @@ internal enum class NativeInferenceRole { ROUTER, TACTICAL, VISUAL }
 internal enum class NativeInferenceOutcome { RETURNED, CANCELLED, TIMEOUT, CALLBACK_ERROR, INTERRUPTED, ERROR }
 
 internal sealed interface AgentTraceEvent {
+    data object Start : AgentTraceEvent
     data class Stop(val code: AgentStop) : AgentTraceEvent
+    data class Batch(val status: LoopStatus, val confirmed: Int, val speculativeHits: Int, val elapsedMs: Long) : AgentTraceEvent
     data class Result(val tool: TraceTool, val outcome: TraceOutcome) : AgentTraceEvent
     data class PlannerCall(val elapsedMs: Long, val outcome: PlannerCallOutcome) : AgentTraceEvent
     /** One actual local generation, distinct from a planner decision (which can retry). */
@@ -84,6 +89,8 @@ internal sealed interface AgentTraceEvent {
 
     /** Closed vocabulary. No request, answer, arguments, package, or screen contents. */
     fun json(): String = when (this) {
+        Start -> """{"ev":"start"}"""
+        is Batch -> """{"ev":"verified_batch","status":"${status.name}","confirmed":${confirmed.coerceAtLeast(0)},"speculativeHits":${speculativeHits.coerceAtLeast(0)},"latencyMs":${elapsedMs.coerceAtLeast(0)}}"""
         is Stop -> """{"ev":"stop","code":"${code.name}"}"""
         is Result -> """{"ev":"outcome","tool":"${tool.name}","outcome":"${outcome.name}"}"""
         is PlannerCall -> """{"ev":"inference","modelRole":"TACTICAL","latencyMs":${elapsedMs.coerceAtLeast(0)},"outcome":"${outcome.name}","ttftMs":null,"inputTokens":null,"outputTokens":null}"""

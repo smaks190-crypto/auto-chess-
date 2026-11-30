@@ -49,7 +49,8 @@ internal class AndroidAgentTools(
     private val onResultVerified: () -> Unit = {},
     private val beforeMutation: () -> Unit = {},
     private val mutationObserved: (AgentDecision.Tool, ToolOutcome, Int?) -> Unit = { _, _, _ -> },
-    private val cloudRequest: String = ""
+    private val cloudRequest: String = "",
+    private val diagnostic: (AgentTraceEvent) -> Unit = {}
 ) {
     private val actionGate = AgentActionGate(cancelled, announce)
     private val main = Handler(Looper.getMainLooper())
@@ -323,7 +324,9 @@ internal class AndroidAgentTools(
                 else -> VerifiedDispatch.Unknown
             }
         }
-        Log.i("NoxPlan", "source=VERIFIED_LOOP status=${result.status} confirmed=${result.confirmed} hits=${result.speculativeHits} elapsedMs=${SystemClock.elapsedRealtime() - started}")
+        val elapsed = SystemClock.elapsedRealtime() - started
+        Log.i("NoxPlan", "source=VERIFIED_LOOP status=${result.status} confirmed=${result.confirmed} hits=${result.speculativeHits} elapsedMs=$elapsed")
+        runCatching { diagnostic(AgentTraceEvent.Batch(result.status, result.confirmed, result.speculativeHits, elapsed)) }
         if (cancelled()) return "Задача отменена."
         if (result.status == LoopStatus.GOAL_VERIFIED) {
             return verifyFinish() ?: "Последовательность выполнена, но итог не подтверждён свежим экраном."
@@ -734,7 +737,7 @@ internal class AndroidAgentTools(
                     return decision.get(200, TimeUnit.MILLISECONDS)
                 } catch (_: TimeoutException) {}
             }
-            throw AgentDenied("Время ожидания подтверждения истекло. Задача остановлена.")
+            throw AgentPreDispatchDenied("Время ожидания подтверждения истекло. Задача остановлена.")
         } finally {
             // Cleanup must run even after cancellation; not routed through checkActive.
             main.post { runCatching { pair.first.removeView(pair.second) } }
@@ -748,7 +751,7 @@ internal class AndroidAgentTools(
     private fun authorize(pkg: String, explicitlyRequested: Boolean = false) {
         checkActive()
         require(permitted(pkg)) { "Управление этим приложением запрещено" }
-        if (permissions.blocked(pkg)) throw AgentDenied("Управление «" + appLabel(pkg) + "» запрещено в настройках Нокса.")
+        if (permissions.blocked(pkg)) throw AgentPreDispatchDenied("Управление «" + appLabel(pkg) + "» запрещено в настройках Нокса.")
         if (permissions.allowed(pkg)) return
         if (explicitlyRequested) {
             permissions.apply(pkg, AppGrant.ONCE)
@@ -761,13 +764,13 @@ internal class AndroidAgentTools(
         when (choice) {
             0 -> permissions.apply(pkg, AppGrant.ALWAYS)
             1 -> permissions.apply(pkg, AppGrant.ONCE)
-            2 -> { permissions.apply(pkg, AppGrant.NEVER); throw AgentDenied("Управление приложением запрещено.") }
-            else -> throw AgentDenied()
+            2 -> { permissions.apply(pkg, AppGrant.NEVER); throw AgentPreDispatchDenied("Управление приложением запрещено.") }
+            else -> throw AgentPreDispatchDenied()
         }
     }
 
     private fun confirmed(label: String) {
-        if (choose(label, listOf("Разрешить действие", "Отмена")) != 0) throw AgentDenied()
+        if (choose(label, listOf("Разрешить действие", "Отмена")) != 0) throw AgentPreDispatchDenied()
         checkActive()
     }
 
