@@ -649,9 +649,13 @@ class MainActivity : ComponentActivity() {
         else dialog.setItems(labels) { _, index ->
             val pkg = entries[index].key
             appDialog().setTitle(labels[index])
-                .setItems(arrayOf("Спрашивать снова", "Запретить всегда")) { _, option ->
+                .setItems(arrayOf("Разрешать всегда", "Спрашивать снова", "Запретить всегда")) { _, option ->
                     val edit = grants.edit()
-                    if (option == 0) edit.remove(pkg) else edit.putString(pkg, AppGrant.NEVER.name)
+                    when (option) {
+                        0 -> edit.putString(pkg, AppGrant.ALWAYS.name)
+                        1 -> edit.remove(pkg)
+                        2 -> edit.putString(pkg, AppGrant.NEVER.name)
+                    }
                     edit.apply()
                 }.setNegativeButton("Отмена", null).show()
         }.setNeutralButton("Сбросить все") { _, _ ->

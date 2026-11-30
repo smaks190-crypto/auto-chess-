@@ -68,6 +68,25 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
     private val openTarget = if (telegramOpenWrite) "Telegram" else directOpenTarget ?: Regex("^(?:открой|запусти|open|launch)\\s+([\\p{L}0-9 ._-]+?)[.!?]?\\s*$", RegexOption.IGNORE_CASE)
         .matchEntire(request.trim())?.groupValues?.get(1)?.trim()
         ?.takeUnless { Regex("(?i)\\s+(?:and|then|и|потом|затем)\\s+").containsMatchIn(it) }
+    /** The user's explicitly named app authorizes this task only, not its mutations.
+     * Resolve against the installed inventory; never trust a package guessed by a model. */
+    fun explicitlyRequestedLaunch(pkg: String, candidates: Map<String, String>): Boolean {
+        if (!allowsLaunch(pkg) || pkg !in candidates) return false
+        if (directOpenPackage(candidates) == pkg || searchLaunchPackage(candidates) == pkg ||
+            clickLaunchPackage(candidates) == pkg ||
+            (exactArithmetic && pkg == CALC) ||
+            (publicAvitoLookup && pkg == CLOUD_AVITO_PACKAGE)) return true
+        val target = (PhoneCommands.parse(request) as? PhoneCommand.OpenWithFollowUp)?.app ?: return false
+        return candidates.entries.singleOrNull { SearchNavigation.matchesApp(target, it.value, it.key) }?.key == pkg
+    }
+    private var volumeApprovalConsumed = false
+    fun claimExplicitVolumeApproval(arg: String): Boolean {
+        if (volumeApprovalConsumed) return false
+        val direction = (PhoneCommands.parse(request) as? PhoneCommand.Volume)?.direction ?: return false
+        if (!((arg == "up" && direction > 0) || (arg == "down" && direction < 0))) return false
+        volumeApprovalConsumed = true
+        return true
+    }
     val searchTarget = searchRequest?.app
     val searchQuery = searchRequest?.query
     fun searchLaunchPackage(candidates: Map<String, String>): String? {
@@ -145,6 +164,13 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
     fun telegramComposer(o: GoalObservation): GoalNode? {
         if (!telegramDraftGoal || telegramSendRequested || !TelegramDraft.isTelegram(o.pkg) || o.seq <= lastMutation) return null
         return TelegramDraft.composer(o.nodes)
+    }
+    /** Preparing exact text in the unique empty current-chat composer is not sending it.
+     * Existing app grants, screen identity and the independent postcondition remain mandatory. */
+    fun safeDraftAction(o: GoalObservation, action: String, id: String, text: String): Boolean {
+        if (action != "type" || text != telegramDraftText) return false
+        val composer = telegramComposer(o) ?: return false
+        return composer.id.isNotBlank() && composer.id == id && TelegramDraft.empty(composer)
     }
     fun telegramTyped(before: GoalObservation, after: GoalObservation, text: String): Boolean {
         val requested = telegramDraftText ?: return false

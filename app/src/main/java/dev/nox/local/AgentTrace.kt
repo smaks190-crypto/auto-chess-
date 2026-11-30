@@ -63,6 +63,8 @@ internal enum class TraceOutcome {
     FORBIDDEN_BEFORE_DISPATCH, DENIAL_PHASE_UNKNOWN, READ_ERROR
 }
 
+internal enum class ApprovalPromptKind { APP_ACCESS, NODE_ACTION, MEDIA_VOLUME }
+
 internal enum class PlannerCallOutcome { RETURNED, FORMAT_REJECTED, DENIED, UNAVAILABLE, ERROR }
 
 /** LiteRT benchmark TTFT may belong to the first turn of a reused conversation.
@@ -83,6 +85,7 @@ internal sealed interface AgentTraceEvent {
     data class Batch(val status: LoopStatus, val confirmed: Int, val speculativeHits: Int, val elapsedMs: Long,
         val abort: PreDispatchReason? = null) : AgentTraceEvent
     data class Result(val tool: TraceTool, val outcome: TraceOutcome) : AgentTraceEvent
+    data class ApprovalPrompt(val kind: ApprovalPromptKind) : AgentTraceEvent
     /** Evidence only: no node identifiers, coordinates, state strings or hashes. */
     data class GeometryMismatch(val delta: StabilityDelta, val evidence: WindowShiftEvidence,
         val revalidated: Boolean, val beforeGeometry: GeometryReadCode = GeometryReadCode.NOT_REQUESTED,
@@ -114,6 +117,7 @@ internal sealed interface AgentTraceEvent {
         is GeometryMismatch -> """{"ev":"geometry_mismatch","beforeCount":${delta.beforeCount},"afterCount":${delta.afterCount},"shapeChanges":${delta.shapeChanges},"contentChanges":${delta.contentChanges},"textChanges":${delta.textChanges},"descriptionChanges":${delta.descriptionChanges},"labelChanges":${delta.labelChanges},"hintChanges":${delta.hintChanges},"idChanges":${delta.idChanges},"pathChanges":${delta.pathChanges},"boundsChanges":${delta.boundsChanges},"viewIdChanges":${delta.viewIdChanges},"classChanges":${delta.classChanges},"capabilityChanges":${delta.capabilityChanges},"sameScope":${delta.sameScope},"targetUnchanged":${delta.targetUnchanged},"rigidTranslation":${delta.rigidTranslation},"geometryAvailable":${evidence.geometryAvailable},"focusedApplication":${evidence.focusedApplication},"rootMoved":${evidence.rootMoved},"windowMoved":${evidence.windowMoved},"rootMatchesWindow":${evidence.rootMatchesWindow},"explained":${evidence.explained},"revalidated":$revalidated,"beforeGeometry":"${beforeGeometry.name}","afterGeometry":"${afterGeometry.name}","cause":"${cause.name}","rootCompared":$rootCompared,"rootChanged":$rootChanged,"snapshotCompatible":$snapshotCompatible}"""
         is ScreenProbe -> """{"ev":"screen_probe","end":"${report.end.name}","complete":${report.complete},"samples":[""" +
             report.samples.take(20).joinToString(",") { """{"elapsedMs":${it.elapsedMs},"readMs":${it.readMs},"nodeCount":${it.nodeCount},"geometry":"${it.geometry.name}","change":"${it.change.name}","baselineChange":"${it.baselineChange.name}","boundsChanges":${it.boundsChanges},"contentChanges":${it.contentChanges},"rootCompared":${it.rootCompared},"rootChanged":${it.rootChanged}}""" } + "]}"
+        is ApprovalPrompt -> """{"ev":"approval_prompt","kind":"${kind.name}"}"""
         is Result -> """{"ev":"outcome","tool":"${tool.name}","outcome":"${outcome.name}"}"""
         is PlannerCall -> """{"ev":"inference","modelRole":"TACTICAL","latencyMs":${elapsedMs.coerceAtLeast(0)},"outcome":"${outcome.name}","ttftMs":null,"inputTokens":null,"outputTokens":null}"""
         is NativeInference -> """{"ev":"native_inference","modelRole":"${role.name}","outcome":"${outcome.name}","latencyMs":${elapsedMs.coerceAtLeast(0)},"firstChunkMs":${firstChunkMs?.takeIf { it >= 0 }},"ttftMs":${ttftMs?.takeIf { it >= 0 }},"inputTokens":null,"outputTokens":${outputTokens?.takeIf { it > 0 }},"decodeTokensPerSecond":${decodeTokensPerSecond?.takeIf { it.isFinite() && it > 0 }},"outputLimit":$outputLimit,"thinkingBudget":$thinkingBudget}"""

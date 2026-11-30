@@ -24,6 +24,15 @@ internal class AgentPermissionPolicy(
             mapOf("add" to "+", "sub" to "−", "mul" to "×", "div" to "÷",
                 "equal" to "=", "dot" to ",", "parenthesis" to "( )",
                 "percentage" to "%", "clear" to "C")
+        /** The inputs are independently proved by GoalState/executor, never planner risk labels.
+         * Unknown actions (including explicitly named arbitrary buttons) still need approval. */
+        fun requiresNodeConfirmation(action: String, calculatorKey: Boolean,
+            exactSearch: Boolean, exactDraft: Boolean): Boolean = when (action) {
+            "click" -> !calculatorKey && !exactSearch
+            "type" -> !exactSearch && !exactDraft
+            else -> true
+        }
+
         /** Unknown actions always require approval. Do not trust the model to classify risk. */
         fun safeAction(pkg: String, action: String, label: String, resource: String, kind: String): Boolean {
             if (pkg != CALC || action != "click" || kind != "Button") return false

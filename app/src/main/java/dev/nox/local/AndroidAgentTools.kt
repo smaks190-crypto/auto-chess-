@@ -869,8 +869,9 @@ internal class AndroidAgentTools(
             permissions.apply(pkg, AppGrant.ONCE)
             return
         }
+        runCatching { diagnostic(AgentTraceEvent.ApprovalPrompt(ApprovalPromptKind.APP_ACCESS)) }
         val choice = choose("Управление «" + appLabel(pkg) + "»\n" + pkg +
-            "\nРазрешает открытие, чтение экрана и проверенные безопасные действия. Остальные действия требуют отдельного подтверждения.",
+            "\nРазрешает открытие, чтение экрана и проверенные безопасные действия без повторных вопросов. Неизвестные и критические действия требуют отдельного подтверждения.",
             listOf("Разрешать всегда", "Разрешить на эту задачу", "Запретить всегда", "Отмена"))
         checkActive()
         when (choice) {
@@ -881,7 +882,8 @@ internal class AndroidAgentTools(
         }
     }
 
-    private fun confirmed(label: String) {
+    private fun confirmed(label: String, kind: ApprovalPromptKind = ApprovalPromptKind.NODE_ACTION) {
+        runCatching { diagnostic(AgentTraceEvent.ApprovalPrompt(kind)) }
         if (choose(label, listOf("Разрешить действие", "Отмена")) != 0) throw AgentPreDispatchDenied()
         checkActive()
     }
@@ -954,9 +956,7 @@ internal class AndroidAgentTools(
                 "Поиск: разрешена только проверенная навигация или точный запрошенный текст в однозначном поле поиска. Не вводи сообщения.\n" + describeGoal(before))
         }
         if (goal.telegramDraftGoal) {
-            val composer = goal.telegramComposer(beforeGoal)
-            val allowed = action.name == "type" && action.text == goal.telegramDraftText &&
-                composer != null && composer.id == target.id && TelegramDraft.empty(composer)
+            val allowed = goal.safeDraftAction(beforeGoal, action.name, target.id, action.text)
             if (!allowed) return ToolOutcome.RejectedBeforeAction(
                 "Telegram: разрешён только точный запрошенный текст в однозначном поле текущего чата. Отправка сообщения не выполняется.\n" + describeGoal(before))
         }
@@ -978,9 +978,17 @@ internal class AndroidAgentTools(
             else "Нажать «" + target.label.ifBlank { target.kind + " " + target.resource } + "»"
         val narration = if (action.name == "type") AgentNarration.type(target.hint.ifBlank { target.label }, target.resource, action.text)
             else AgentNarration.click(target.label, target.resource)
-        val safeSearch = !cloudSearchTyping && goal.safeSearchAction(beforeGoal, action.name, target.id, action.text)
-        val safe = !cloudSearchTyping && (safeSearch || (goal.arithmetic &&
-            AgentPermissionPolicy.safeAction(before.pkg, action.name, target.label, target.resource, target.kind)))
+        // Preserve the existing search relocation rules. The approval policy
+        // is separate: an exact search already checked locally needs no second
+        // prompt merely because a cloud planner chose its projected field.
+        val exactSearch = goal.safeSearchAction(beforeGoal, action.name, target.id, action.text)
+        val safeSearch = !cloudSearchTyping && exactSearch
+        val calculatorKey = !cloudSearchTyping && goal.arithmetic &&
+            AgentPermissionPolicy.safeAction(before.pkg, action.name, target.label, target.resource, target.kind)
+        val exactDraft = !cloudSearchTyping && goal.safeDraftAction(beforeGoal, action.name, target.id, action.text)
+        val safe = safeSearch || calculatorKey
+        val requiresConfirmation = AgentPermissionPolicy.requiresNodeConfirmation(
+            action.name, calculatorKey, exactSearch, exactDraft)
         if (calcPlan == null && safe) {
             val sequence = goal.approvedSequence(beforeGoal)
             if (sequence != null && sequence.firstOrNull() == target.resource) {
@@ -1001,7 +1009,7 @@ internal class AndroidAgentTools(
             actionGate.before(narration)
         } else {
             // The model cannot decide that an unknown action is safe.
-            actionGate.before(narration, requiresConfirmation = !safe) {
+            actionGate.before(narration, requiresConfirmation = requiresConfirmation) {
                 confirmed(appLabel(before.pkg) + " · " + before.pkg + "\n" + actionText)
             }
         }
@@ -1283,9 +1291,7 @@ internal class AndroidAgentTools(
                     "Сначала вызови apps по имени приложения из запроса. Запуск не выполнялся. Не угадывай пакет.")
                 if (!goal.matchesSearchApp(action.arg, label))
                     return ToolOutcome.RejectedBeforeAction("Выбрано не то приложение. Найди через apps именно приложение из запроса.")
-                val explicitlyRequested = goal.directOpenPackage(apps) == action.arg ||
-                    goal.searchLaunchPackage(apps) == action.arg ||
-                    (goal.publicAvitoLookup && action.arg == CLOUD_AVITO_PACKAGE)
+                val explicitlyRequested = goal.explicitlyRequestedLaunch(action.arg, apps)
                 authorize(action.arg, explicitlyRequested)
                 goal.launched(action.arg, label)
                 val already = runCatching { ui {
@@ -1395,8 +1401,12 @@ internal class AndroidAgentTools(
                 }
             }
             "volume" -> {
-                confirmed("Изменить громкость устройства")
-                actionGate.before(if (action.arg == "up") "Увеличиваю громкость." else "Уменьшаю громкость.")
+                if (action.arg !in setOf("up", "down"))
+                    return ToolOutcome.RejectedBeforeAction("Укажи up или down.")
+                actionGate.before(if (action.arg == "up") "Увеличиваю громкость." else "Уменьшаю громкость.",
+                    requiresConfirmation = !goal.claimExplicitVolumeApproval(action.arg)) {
+                    confirmed("Изменить громкость устройства", ApprovalPromptKind.MEDIA_VOLUME)
+                }
                 goal.mutation()
                 snapshot = null
                 ui {
