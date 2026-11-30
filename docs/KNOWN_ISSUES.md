@@ -10,7 +10,7 @@
 | Locked screen / public search | Issue #6 specifies restricted behavior. Not implemented; do not bypass unlock guard or claim a search/timer succeeded. |
 | OpenCode repeated context | One Opus session used 2,013,162 reported tokens (cache read/write zero), API HTTP 402 balance. No automatic paid retry. Verify provider-side caching/balance separately. |
 
-- Qwen 3.5 4B: first physical benchmark reportedly did not complete; cause UNKNOWN. F0 adds own-package process-exit report and local generation metrics. No new on-device reproduction yet. Compare cold/warm sessions, memory, native callback and deadline events; do not infer OOM from SIGNALED alone. See docs/f0-acceptance-ru.md.
+- Qwen 3.5 4B: first physical benchmark reportedly did not complete; cause UNKNOWN. F0 adds own-package process-exit report and local generation metrics. S24 F0 journal displayed three historical LOW_MEMORY exits (two RSS approximately 2.7 and 2.5 GB); no correlation to Qwen 4B model/stage/PID, so specific cause remains UNKNOWN. No new Qwen reproduction yet. Compare cold/warm sessions, memory, native callback and deadline events; do not infer OOM from SIGNALED alone. See docs/f0-acceptance-ru.md.
 
 Keep this list current; mark an item fixed only with evidence. Do not paste private messages, contact names, screenshots, tokens or credentials.
 

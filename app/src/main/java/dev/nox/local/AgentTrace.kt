@@ -65,6 +65,15 @@ internal enum class TraceOutcome {
 
 internal enum class PlannerCallOutcome { RETURNED, FORMAT_REJECTED, DENIED, UNAVAILABLE, ERROR }
 
+/** LiteRT benchmark TTFT may belong to the first turn of a reused conversation.
+ * Never report it as the current turn's measurement in that case. The callback
+ * firstChunkMs is independently measured for each generation. */
+internal fun traceNativeTtftMs(seconds: Double?, elapsedMs: Long, warm: Boolean, hasTokens: Boolean): Long? {
+    if (warm || !hasTokens || seconds == null || !seconds.isFinite() || seconds < 0 || elapsedMs < 0) return null
+    val millis = seconds * 1000.0
+    return millis.takeIf { it.isFinite() && it <= elapsedMs.toDouble() }?.toLong()
+}
+
 internal enum class NativeInferenceRole { ROUTER, TACTICAL, VISUAL }
 internal enum class NativeInferenceOutcome { RETURNED, CANCELLED, TIMEOUT, CALLBACK_ERROR, INTERRUPTED, ERROR }
 

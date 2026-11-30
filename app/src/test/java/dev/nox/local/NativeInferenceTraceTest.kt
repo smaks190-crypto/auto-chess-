@@ -17,6 +17,21 @@ class NativeInferenceTraceTest {
         assertTrue(obj.isNull("inputTokens"))
     }
 
+    @Test fun reusedConversationDoesNotReportFirstTurnsTtft() {
+        assertEquals(4024L, traceNativeTtftMs(4.024, 4476, false, true))
+        assertNull(traceNativeTtftMs(4.024, 1832, true, true))
+        // Even a plausible cached value is not proof of this turn's TTFT.
+        assertNull(traceNativeTtftMs(0.5, 1832, true, true))
+    }
+
+    @Test fun impossibleOrUnavailableTtftIsNotAValidMeasurement() {
+        assertNull(traceNativeTtftMs(4.024, 1832, false, true))
+        assertNull(traceNativeTtftMs(Double.NaN, 1832, false, true))
+        assertNull(traceNativeTtftMs(-1.0, 1832, false, true))
+        assertNull(traceNativeTtftMs(0.5, 1832, false, false))
+        assertNull(traceNativeTtftMs(null, 1832, false, true))
+    }
+
     @Test fun absentAndInvalidMeasurementsRemainUnknown() {
         val event = AgentTraceEvent.NativeInference(NativeInferenceRole.TACTICAL, NativeInferenceOutcome.TIMEOUT,
             120000, -1, null, 0, Double.NaN, 512, 0)

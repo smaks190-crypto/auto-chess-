@@ -124,7 +124,7 @@ internal class LocalModel : AutoCloseable {
                 val started = SystemClock.elapsedRealtime()
                 val raw = try {
                     generateInConversation(conversation, prompt, null, false, cancelled, {},
-                        maxOutputTokens = limit, trace = true, nativeObserver = nativeObserver)
+                        maxOutputTokens = limit, trace = true, nativeObserver = nativeObserver, warmConversation = warm)
                 } finally {
                     Log.i("NoxPlan", "source=MODEL warm=$warm elapsedMs=${SystemClock.elapsedRealtime() - started} promptChars=${prompt.length} outputLimit=$limit")
                 }
@@ -207,7 +207,8 @@ ${nodes.take(7000)}
         deep: Boolean, cancelled: () -> Boolean, update: (String) -> Unit,
         maxOutputTokens: Int, trace: Boolean = false, thinkingBudget: Int = if (deep) 1024 else 0,
         nativeObserver: ((AgentTraceEvent.NativeInference) -> Unit)? = null,
-        nativeRole: NativeInferenceRole = NativeInferenceRole.TACTICAL): String {
+        nativeRole: NativeInferenceRole = NativeInferenceRole.TACTICAL,
+        warmConversation: Boolean = false): String {
             val started = SystemClock.elapsedRealtime()
             val firstChunk = AtomicLong(-1L)
             val done = CountDownLatch(1)
@@ -275,13 +276,13 @@ ${nodes.take(7000)}
                 if (trace) Log.i("NoxPlan", "firstChunkMs=${firstChunk.get()} totalMs=${SystemClock.elapsedRealtime() - started}")
                 if (nativeObserver != null) runCatching {
                     val elapsed = SystemClock.elapsedRealtime() - started
-                    // Only a completed generation has trustworthy per-attempt benchmark data.
+                    // Last decode statistics are only available after a completed generation.
                     val stats = if (nativeOutcome == NativeInferenceOutcome.RETURNED)
                         runCatching { conversation.getBenchmarkInfo() }.getOrNull() else null
                     val tokens = stats?.lastDecodeTokenCount?.takeIf { it > 0 }
                     nativeObserver(AgentTraceEvent.NativeInference(nativeRole, nativeOutcome, elapsed,
                         firstChunk.get().takeIf { it >= 0 },
-                        stats?.timeToFirstTokenInSecond?.takeIf { tokens != null && it.isFinite() && it >= 0 }?.let { (it * 1000).toLong() },
+                        traceNativeTtftMs(stats?.timeToFirstTokenInSecond, elapsed, warmConversation, tokens != null),
                         tokens, stats?.lastDecodeTokensPerSecond?.takeIf { tokens != null && it.isFinite() && it > 0 },
                         maxOutputTokens, thinkingBudget))
                 }
