@@ -2183,6 +2183,7 @@ class NoxService : Service() {
                     verifyFinish = tools::verifyFinish,
                     fastDecision = tools::fastDecision,
                     discoveredApp = tools::discoveredApp,
+                    workingMemory = !preferCloud && !goal.requiresNoModel && !goal.arithmetic,
                     runVerifiedGoal = tools::runVerifiedArithmetic,
                     progress = { step -> main.post {
                         if (!destroyed && generating && !generationCancelled) {

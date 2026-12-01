@@ -992,10 +992,12 @@ internal class AndroidAgentTools(
         // prompt merely because a cloud planner chose its projected field.
         val exactSearch = goal.safeSearchAction(beforeGoal, action.name, target.id, action.text)
         val safeSearch = !cloudSearchTyping && exactSearch
-        val calculatorKey = !cloudSearchTyping && goal.arithmetic &&
+        val calculatorKey = !cloudSearchTyping &&
             AgentPermissionPolicy.safeAction(before.pkg, action.name, target.label, target.resource, target.kind)
+        val genericCalculatorKey = calculatorKey && !goal.arithmetic && !goal.searchNavigation &&
+            !goal.telegramDraftGoal && !goal.explicitClick
         val exactDraft = !cloudSearchTyping && goal.safeDraftAction(beforeGoal, action.name, target.id, action.text)
-        val safe = safeSearch || calculatorKey
+        val safe = safeSearch || (calculatorKey && goal.arithmetic)
         val requiresConfirmation = AgentPermissionPolicy.requiresNodeConfirmation(
             action.name, calculatorKey, exactSearch, exactDraft)
         if (calcPlan == null && safe) {
@@ -1196,6 +1198,8 @@ internal class AndroidAgentTools(
                         EffectCheck.clicked(beforeEffect, mutation, after.effectFrame(observed.seq), action.expect) &&
                             explicitTarget != null && goal.clickObserved(beforeGoal, observed, explicitTarget)
                     }
+                    genericCalculatorKey && action.expect == null ->
+                        EffectCheck.calculatorFieldChanged(beforeEffect, mutation, after.effectFrame(goal.sequence()))
                     action.name == "click" -> EffectCheck.clicked(beforeEffect, mutation, after.effectFrame(goal.sequence()), action.expect)
                     else -> EffectCheck.typed(beforeEffect, mutation, after.effectFrame(goal.sequence()), targetEffect, action.text)
                 }

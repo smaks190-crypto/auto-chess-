@@ -156,7 +156,7 @@ internal class LocalModel : AutoCloseable {
     }
 
     private fun parseDecision(raw: String): AgentDecision = try {
-        AgentProtocol.parse(raw)
+        AgentProtocol.parse(raw, allowPlan = true)
     } catch (e: Exception) {
         throw AgentFormatException(e.message ?: "Неверный JSON ответа модели")
     }

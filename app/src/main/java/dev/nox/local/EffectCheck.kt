@@ -32,6 +32,18 @@ internal object EffectCheck {
         fresh(before, mutation, after) && if (expect != null)
             count(before, expect) == 0 && count(after, expect) == 1
         else after.nodes.isNotEmpty() && (before.window != after.window || structure(before) != structure(after))
+    /** Only for an independently allowlisted calculator key. A change to the
+     * unique formula field is an observed effect, not proof of correct arithmetic. */
+    fun calculatorFieldChanged(before: EffectFrame, mutation: Long, after: EffectFrame): Boolean {
+        val pkg = "com.sec.android.app.popupcalculator"
+        val resource = "$pkg:id/calc_edt_formula"
+        if (!fresh(before, mutation, after) || before.pkg != pkg || before.window != after.window) return false
+        val old = before.nodes.singleOrNull { it.resource == resource } ?: return false
+        val current = after.nodes.singleOrNull { it.resource == resource } ?: return false
+        return old.kind == current.kind && old.path == current.path && old.enabled && current.enabled &&
+            (old.text != null || old.description != null) && (current.text != null || current.description != null) &&
+            (old.text != current.text || old.description != current.description)
+    }
     fun typeRejection(target: EffectNode, text: String): String? = when {
         !target.editable || !target.enabled -> "Поле недоступно для ввода."
         target.text == text -> "В поле уже находится этот текст."

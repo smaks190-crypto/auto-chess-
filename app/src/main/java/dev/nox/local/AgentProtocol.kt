@@ -4,7 +4,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 internal object AgentProtocol {
-    fun parse(raw: String): AgentDecision {
+    fun parse(raw: String, allowPlan: Boolean = false): AgentDecision {
         val trimmed = raw.trim()
         val body = if (trimmed.startsWith("```json\n") && trimmed.endsWith("```"))
             trimmed.removePrefix("```json\n").removeSuffix("```").trim() else trimmed
@@ -23,7 +23,9 @@ internal object AgentProtocol {
         val noArg = name in setOf("observe", "home", "back")
         val expected = if (name == "type") setOf("tool", "arg", "text") else setOf("tool", "arg")
         val hasObservation = ObservationVersions.requiresObservation(name) && "obs" in keys
-        val baseKeys = if (hasObservation) keys - "obs" else keys
+        val hasPlan = allowPlan && "plan" in keys
+        val baseKeys = keys - (if (hasObservation) setOf("obs") else emptySet()) -
+            (if (hasPlan) setOf("plan") else emptySet())
         val hasExpect = name == "click" && baseKeys == expected + "expect"
         require(baseKeys == expected || hasExpect || (noArg && baseKeys == setOf("tool"))) {
             "Некорректный набор полей: ожидаются " + expected.joinToString(", ")
@@ -55,6 +57,15 @@ internal object AgentProtocol {
             require(value is Int || value is Long) { "obs: нужна целочисленная версия" }
             (value as Number).toLong().also { require(it > 0) { "obs: версия должна быть положительной" } }
         } else null
-        return AgentDecision.Tool(name, arg, text, expectation, observation)
+        val plan = if (hasPlan) {
+            val p = obj.optJSONObject("plan") ?: error("plan должен быть объектом")
+            require(p.keys().asSequence().toSet() == setOf("steps", "focus")) { "plan: только steps и focus" }
+            val steps = p.optJSONArray("steps") ?: error("plan.steps должен быть массивом")
+            require(steps.length() in 1..4) { "plan: 1–4 шага" }
+            val focus = p.opt("focus")
+            require(focus is Int) { "plan.focus должен быть целым числом" }
+            TaskPlan((0 until steps.length()).map { steps.opt(it) as? String ?: error("plan: шаг должен быть строкой") }, focus)
+        } else null
+        return AgentDecision.Tool(name, arg, text, expectation, observation, plan)
     }
 }
