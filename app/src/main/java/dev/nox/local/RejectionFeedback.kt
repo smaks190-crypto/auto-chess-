@@ -7,10 +7,11 @@ internal object RejectionFeedback {
         "SCREEN", "WINDOW_GEOMETRY" -> RejectionReason.SCREEN_CHANGED
         "WINDOW", "NO_ROOT" -> RejectionReason.WINDOW_CHANGED
         "MISSING" -> RejectionReason.TARGET_NOT_FOUND
-        "CAPABILITY", "PASSWORD" -> RejectionReason.UNSUPPORTED_NODE
+        "CAPABILITY", "PASSWORD", "DISABLED", "HIDDEN" -> RejectionReason.UNSUPPORTED_NODE
         "SEARCH_NOT_UNIQUE" -> RejectionReason.SCROLL_TARGET
         "SEARCH_STATE", "SEARCH_HINT", "STATE", "TEXT", "DESCRIPTION", "RESOURCE",
-        "CLASS", "BOUNDS", "VISIBLE", "ENABLED", "PACKAGE" -> RejectionReason.TARGET_CHANGED
+        "CLASS", "BOUNDS", "VISIBLE", "ENABLED", "PACKAGE", "PKG", "RESID", "LABEL", "TARGET_CONTEXT" ->
+            RejectionReason.TARGET_CHANGED
         else -> RejectionReason.NODE_CHANGED_OTHER
     }
 

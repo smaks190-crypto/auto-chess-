@@ -31,11 +31,13 @@ internal class ProgramExecutorWorld(
     private var observed: ProgramFrame? = null
     private var lastVersion = 0L
     private var suspended = false
+    private var denied = false
 
     private fun current(): ProgramFrame? = frame()?.takeIf { it.valid() }
     private fun reject(reason: DispatchRejection) = DispatchOutcome.Rejected(reason)
 
     override fun observe(): Snapshot {
+        check(!denied) { "Program port denied" }
         observed = null
         val result = execute(AgentDecision.Tool("observe", ""))
         val next = current()
@@ -48,6 +50,7 @@ internal class ProgramExecutorWorld(
 
     override fun dispatch(action: WorldAction): DispatchOutcome {
         if (suspended) return DispatchOutcome.Unknown
+        if (denied) return reject(DispatchRejection.PERMISSION)
         val before = observed
         val current = current()
         val previousVersion = maxOf(lastVersion, current?.snapshot?.version ?: 0L)
@@ -89,10 +92,17 @@ internal class ProgramExecutorWorld(
         // this port, even if a caller ignores the interpreter's terminal status.
         observed = null
         val result = try { execute(decision) }
-            catch (_: AgentPreDispatchDenied) { return reject(DispatchRejection.PERMISSION) }
+            catch (_: AgentPreDispatchDenied) {
+                denied = true
+                return reject(DispatchRejection.PERMISSION)
+            }
             catch (_: Exception) { return unknown() }
         return when (result) {
-            is ToolOutcome.RejectedBeforeAction -> reject(mapRejection(result.reason))
+            is ToolOutcome.RejectedBeforeAction -> {
+                val reason = mapRejection(result.reason)
+                if (reason == DispatchRejection.PERMISSION) denied = true
+                reject(reason)
+            }
             is ToolOutcome.Ok -> {
                 val after = try { current() } catch (_: Exception) { null }
                 if (after != null && after.pkg == expectedPackage && result.pkg == after.pkg &&

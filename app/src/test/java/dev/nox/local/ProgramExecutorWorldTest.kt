@@ -134,6 +134,21 @@ class ProgramExecutorWorldTest {
         }
     }
 
+    @Test fun userDenialLatchesProgramPortEvenAcrossNewSegments() {
+        var calls = 0
+        val w = ProgramExecutorWorld({
+            calls++
+            if (calls == 1) ToolOutcome.Ok("screen", "fixture.app")
+            else throw AgentPreDispatchDenied()
+        }, { screen(1) }, { true })
+        val s = w.observe()
+        assertEquals(DispatchOutcome.Rejected(DispatchRejection.PERMISSION),
+            w.dispatch(WorldAction.Tap(BoundTarget(s.version, s.scope, node))))
+        assertEquals(DispatchOutcome.Rejected(DispatchRejection.PERMISSION), w.dispatch(WorldAction.Launch("fixture.app")))
+        try { w.observe(); fail("Denied port still observes") } catch (_: IllegalStateException) {}
+        assertEquals(2, calls)
+    }
+
     @Test fun rejectionMetadataIsClosedAndNotDerivedFromScreenText() {
         assertEquals(RejectionReason.SCREEN_CHANGED, RejectionFeedback.nodeChanged("SCREEN"))
         assertEquals(RejectionReason.NODE_CHANGED_OTHER, RejectionFeedback.nodeChanged("private screen data"))

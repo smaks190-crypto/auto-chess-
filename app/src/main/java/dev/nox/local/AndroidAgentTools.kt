@@ -88,6 +88,8 @@ internal class AndroidAgentTools(
     ).containsMatchIn(cloudRequest)
     private var calcPlan: CalcPlanPermit? = null
     private var expectedLaunch: String? = null
+    // A single serial, journal-backed port per task. Never recreate it after UNKNOWN.
+    private var programPortActive = false
     private val grantPrefs = context.getSharedPreferences("nox_agent_grants", Context.MODE_PRIVATE)
     private val permissions = AgentPermissionPolicy(
         saved = { pkg -> grantPrefs.getString(pkg, null)?.let { runCatching { AppGrant.valueOf(it) }.getOrNull() } },
@@ -107,7 +109,8 @@ internal class AndroidAgentTools(
     }
     private class Screen(val pkg: String, val window: Int, val nodes: List<Node>,
         val geometry: GeometryReading = GeometryReading(GeometryReadCode.NOT_REQUESTED),
-        val completeProjection: Boolean = false) {
+        val completeProjection: Boolean = false,
+        val targetContext: ProgramTargetContext? = null) {
         private val structural = ScreenIdentity(pkg, window, nodes)
         override fun equals(other: Any?): Boolean = other is Screen && structural == other.structural
         override fun hashCode(): Int = structural.hashCode()
@@ -278,7 +281,7 @@ internal class AndroidAgentTools(
     }
     private fun readScreen(root: AccessibilityNodeInfo = screenRoot() ?: error("Активный экран недоступен"),
                            verifyVisualPrivacy: Boolean = false,
-                           collectGeometry: Boolean = goal.exactArithmetic): Screen {
+                           collectGeometry: Boolean = goal.exactArithmetic || programPortActive): Screen {
         val budget = activeUiBudget
         budget?.stage = "WALK"
         val started = SystemClock.elapsedRealtime()
@@ -286,10 +289,12 @@ internal class AndroidAgentTools(
         val pkg = root.packageName?.toString().orEmpty()
         require(permitted(pkg) && goal.screenScopeAllows(pkg)) { "Этот экран не доступен агенту: " + pkg }
         require(permissions.allowed(pkg)) { "Нет разрешения на управление текущим приложением" }
-        // Extra reads are scoped to exact arithmetic or the explicit read-only probe.
+        // Extra reads are scoped to exact arithmetic, program execution or the explicit read-only probe.
         val geometryAtStart = if (collectGeometry) windowGeometry(root)
             else GeometryReading(GeometryReadCode.NOT_REQUESTED)
         val nodes = mutableListOf<Node>()
+        val contextNodes = if (programPortActive) mutableListOf<ContextNode>() else null
+        var contextChars = 0
         var visited = 0
         var completeProjection = true
         fun walk(n: AccessibilityNodeInfo, path: List<Int>) {
@@ -308,14 +313,31 @@ internal class AndroidAgentTools(
             }
             if (n.isVisibleToUser && n.packageName?.toString() != pkg) completeProjection = false
             if (nodes.size < 90 && n.isVisibleToUser && n.packageName?.toString() == pkg) {
+                val contextNode = if (contextNodes != null) {
+                    val key = identity(n)
+                    val hint = n.hintText?.toString()
+                    val state = semanticState(n)
+                    val fields = listOf(key.pkg, key.resource, key.cls, key.text, key.description, key.bounds,
+                        hint, state.stateDescription)
+                    if (fields.any { (it?.length ?: 0) > 4096 }) {
+                        completeProjection = false
+                        null
+                    } else {
+                        contextChars += fields.sumOf { it?.length ?: 0 }
+                        if (contextChars > 65_536) {
+                            completeProjection = false
+                            null
+                        } else ContextNode(path, key, hint, state, n.childCount).also { contextNodes.add(it) }
+                    }
+                } else null
                 val label = listOfNotNull(n.text?.toString(), n.contentDescription?.toString())
                     .distinct().joinToString(" / ").replace(Regex("[\\r\\n\\t]+"), " ").take(180)
                 if (label.isNotBlank() || n.isClickable || n.isEditable || n.isScrollable) {
-                    val key = identity(n)
+                    val key = contextNode?.identity ?: identity(n)
                     nodes.add(Node((nodes.size + 1).toString(), path, label,
                         key.cls.substringAfterLast('.').ifBlank { "View" },
                         key.resource, n.hintText?.toString()?.take(180).orEmpty(), key.bounds, key.clickable, key.editable,
-                        key.scrollable, key.enabled, key, if (collectGeometry) semanticState(n) else null))
+                        key.scrollable, key.enabled, key, contextNode?.state ?: if (collectGeometry) semanticState(n) else null))
                 }
             }
             val children = n.childCount
@@ -342,8 +364,10 @@ internal class AndroidAgentTools(
         }?.let(::windowGeometry) ?: GeometryReading(GeometryReadCode.ROOT_CHANGED)
         else GeometryReading(GeometryReadCode.NOT_REQUESTED)
         val geometry = combineGeometry(geometryAtStart, geometryAtEnd)
+        val targetContext = contextNodes?.let { ProgramTargetContext(pkg, root.windowId, geometry, it.toList()) }
         return Screen(pkg, root.windowId, nodes, geometry,
-            completeProjection = completeProjection && nodes.size < 90 && visited < 450)
+            completeProjection = completeProjection && nodes.size < 90 && visited < 450 &&
+                (targetContext == null || targetContext.valid()), targetContext = targetContext)
         } finally {
             if (budget != null) budget.walkMs += SystemClock.elapsedRealtime() - started
         }
@@ -374,8 +398,10 @@ internal class AndroidAgentTools(
      * screen index. Refuse truncated/password-containing projections rather than
      * claiming a unique target in an incomplete observation. */
     fun programWorld(): World {
-        check(journaledProgramPort) { "Program execution requires the task journal" }
-        val keys = linkedMapOf<Pair<String, Node>, String>()
+        check(journaledProgramPort && !programPortActive) { "Program execution requires a fresh journal-backed port" }
+        programPortActive = true
+        snapshot = null
+        val salt = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
         fun projection(): ProgramFrame? {
             val screen = snapshot ?: return null
             val version = observationStamp()?.version ?: return null
@@ -383,14 +409,11 @@ internal class AndroidAgentTools(
                 !permitted(screen.pkg) || !goal.screenScopeAllows(screen.pkg) ||
                 !permissions.allowed(screen.pkg)) return null
             val scope = screen.pkg + "/" + screen.window
+            val targetContext = screen.targetContext ?: return null
             val bindings = mutableListOf<ProgramBinding>()
             for (n in screen.nodes) {
                 if (!n.identity.visible || n.identity.password) return null
-                val signature = scope to n.copy(id = "")
-                val key = keys[signature] ?: run {
-                    if (keys.size >= 1024) return null
-                    ("n" + (keys.size + 1)).also { keys[signature] = it }
-                }
+                val key = targetContext.fingerprint(n.path, salt) ?: return null
                 val observedText = n.identity.text ?: n.identity.description.orEmpty()
                 if (observedText.length > 4096) return null
                 bindings.add(ProgramBinding(WorldNode(key, n.kind.lowercase(Locale.ROOT), observedText,
@@ -403,6 +426,16 @@ internal class AndroidAgentTools(
         // All dispatches still go through execute(), including its existing
         // live screen/identity guard, confirmation and durable mutation callbacks.
         return ProgramExecutorWorld(::execute, ::projection, ::discoveredApp)
+    }
+
+    private fun sameProgramContext(before: Screen, after: Screen): Boolean =
+        before.completeProjection && after.completeProjection && before.targetContext != null &&
+            before.targetContext == after.targetContext
+
+    private fun verifyProgramLiveTarget(screen: Screen, target: Node, node: AccessibilityNodeInfo) {
+        if (screen.targetContext?.liveTargetMatches(target.path, identity(node),
+                node.hintText?.toString(), semanticState(node), node.childCount) != true)
+            throw NodeChanged("TARGET_CONTEXT")
     }
 
     private fun describeGoal(screen: Screen): String =
@@ -1109,6 +1142,10 @@ internal class AndroidAgentTools(
                 ui {
                 require(permissions.allowed(before.pkg)) { "Разрешение отозвано" }
                 val current = readScreen(verifyVisualPrivacy = recovered)
+                // Unknown-effect click/type retains strict screen AND ancestor
+                // context equality, even if a model proposes a plausible label.
+                if (programPortActive && !sameProgramContext(expected, current))
+                    throw NodeChanged("TARGET_CONTEXT")
                 if (cloudSearchTyping && cloudTypeRole(current)?.first != target.id)
                     throw NodeChanged("SEARCH_NOT_UNIQUE")
                 val compatible = current.sameForAction(expected)
@@ -1169,6 +1206,7 @@ internal class AndroidAgentTools(
                 withVerifiedNode(dispatchTarget.identity, identity(node)) {
                     if (goal.exactArithmetic && dispatchTarget.semanticState != semanticState(node))
                         throw NodeChanged("STATE")
+                    if (programPortActive) verifyProgramLiveTarget(current, dispatchTarget, node)
                     checkActive()
                     require(permissions.allowed(before.pkg)) { "Разрешение отозвано" }
                     checkUiBudget()
@@ -1459,9 +1497,28 @@ internal class AndroidAgentTools(
                 try {
                     val ok = try {
                         ui {
-                            if (!readScreen().sameForAction(before)) throw NodeChanged("SCREEN")
-                            val n = resolveNode(before, target)
-                            withVerifiedNode(target.identity, identity(n)) {
+                            val current = readScreen()
+                            val strict = current.sameForAction(before) &&
+                                (!programPortActive || sameProgramContext(before, current))
+                            val passiveChange = !strict && programPortActive &&
+                                before.completeProjection && current.completeProjection &&
+                                current.targetContext?.let { fresh ->
+                                    before.targetContext?.allowsPassiveScrollChange(fresh, target.path)
+                                } == true
+                            if (!strict && !passiveChange) throw NodeChanged("SCREEN")
+                            val freshTarget = current.nodes.singleOrNull {
+                                it.path == target.path && it.identity == target.identity
+                            } ?: throw NodeChanged("TARGET_CONTEXT")
+                            val n = resolveNode(current, freshTarget)
+                            withVerifiedNode(freshTarget.identity, identity(n)) {
+                                if (programPortActive) {
+                                    verifyProgramLiveTarget(current, freshTarget, n)
+                                    if (passiveChange) {
+                                        val root = screenRoot() ?: throw NodeChanged("NO_ROOT")
+                                        if (root.windowId != current.window || root.packageName?.toString() != current.pkg ||
+                                            windowGeometry(root) != current.geometry) throw NodeChanged("WINDOW_GEOMETRY")
+                                    }
+                                }
                                 checkActive()
                                 require(permissions.allowed(before.pkg)) { "Разрешение отозвано" }
                                 checkUiBudget()
