@@ -2184,6 +2184,7 @@ class NoxService : Service() {
                     fastDecision = tools::fastDecision,
                     discoveredApp = tools::discoveredApp,
                     workingMemory = !preferCloud && !goal.requiresNoModel && !goal.arithmetic,
+                    subgoalObservation = tools::subgoalObservation,
                     runVerifiedGoal = tools::runVerifiedArithmetic,
                     progress = { step -> main.post {
                         if (!destroyed && generating && !generationCancelled) {

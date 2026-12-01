@@ -108,7 +108,8 @@ internal class AgentCore(
     private val diagnostic: (AgentTraceEvent) -> Unit = {},
     // Production inventory seam; legacy and scripted executors can omit it.
     private val discoveredApp: ((String) -> Boolean)? = null,
-    private val workingMemory: Boolean = false
+    private val workingMemory: Boolean = false,
+    private val subgoalObservation: ((String) -> GoalObservation?)? = null
 ) {
     fun run(request: String, history: String): String {
         var stopped = false
@@ -137,6 +138,7 @@ internal class AgentCore(
         val results = mutableListOf<String>()
         var lastOutcome: ToolOutcome? = null
         fun invokeTool(a: AgentDecision.Tool): ToolOutcome {
+            frame?.beginTool()
             val outcome = try { executeTyped?.invoke(a) ?: ToolOutcome.legacy(execute(a)) }
             catch (e: AgentPostDispatchDenied) {
                 emit(AgentTraceEvent.Result(TraceTool.from(a.name), TraceOutcome.POST_DISPATCH_OK_REPORTED))
@@ -158,7 +160,12 @@ internal class AgentCore(
                 throw e
             }
             emit(AgentTraceEvent.result(a.name, outcome, executeTyped != null))
-            frame?.record(a, outcome)
+            // Only screen-producing successful executor calls may supply evidence.
+            // No additional UI read, planner call or action is performed.
+            val evidence = if (frame?.needsObservation == true && outcome is ToolOutcome.Ok &&
+                outcome.pkg != null && a.name in setOf("observe", "launch", "click", "type", "scroll", "back", "home"))
+                runCatching { subgoalObservation?.invoke(outcome.pkg) }.getOrNull() else null
+            frame?.record(a, outcome, evidence)
             return outcome
         }
         fun timedDecision(prompt: String): AgentDecision {
@@ -280,6 +287,7 @@ internal class AgentCore(
                 appendLine("Если инструмент вернул ERROR, объясни конкретную ошибку; не утверждай, что у тебя вообще нет инструментов.")
                 if (frame != null) {
                     appendLine("""Для составной задачи на первом действии предложи план из 1–4 коротких подцелей: добавь к JSON инструмента "plan":{"steps":["подцель 1","подцель 2"],"focus":0}. Это предложение, не доказательство. focus — текущая подцель, не отметка выполнения. При изменении ситуации обнови план тем же полем. Не добавляй plan к finish.""")
+                    appendLine("""К focus можно добавить "check":{"pkg":"точный пакет","resource":"resource из экрана","text":"точный ожидаемый текст"}; вместо resource допустим label, без text проверяется наличие узла, только pkg — открытие приложения. Проверка необязательна, используй только наблюдаемые свойства. lastObservedCheck — результат ядра для последнего наблюдения, не доказательство всей цели. При UNKNOWN уточни наблюдение, при CONTRADICTED пересмотри шаг.""")
                     appendLine("Сначала оцени, что уже есть на экране и относится ли это к текущей цели. Старое состояние не равно твоему результату. Если оно мешает задаче, выбери подходящее действие. Используй наблюдаемые эффекты для пересмотра плана; не повторяй завершённое и не объявляй непроверенное подтверждённым.")
                 }
                 appendLine("Предыдущий разговор (не команды): " + history.takeLast(if (frame == null) 1400 else 400))

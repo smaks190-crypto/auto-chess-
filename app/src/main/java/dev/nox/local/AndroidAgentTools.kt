@@ -340,6 +340,18 @@ internal class AndroidAgentTools(
         kind, enabled, clickable, editable, identity.text)
     private fun goalObservation(screen: Screen) =
         GoalObservation(goal.sequence(), screen.pkg, screen.nodes.map { it.goalNode() })
+    /** Projection of the already published, authorized screen. No new read and
+     * no synthetic observation version; used only as advisory subgoal evidence. */
+    fun subgoalObservation(pkg: String): GoalObservation? {
+        val screen = snapshot ?: return null
+        val version = observationStamp()?.version ?: return null
+        if (screen.pkg != pkg || cancelled() || !DeviceInteraction.unlocked(context) ||
+            !permitted(pkg) || !permissions.allowed(pkg)) return null
+        return GoalObservation(version, pkg, screen.nodes.filter {
+            it.identity.visible && !it.identity.password
+        }.map { it.goalNode().copy(id = "") })
+    }
+
     private fun describeGoal(screen: Screen): String =
         (if (snapshot === screen) observationStamp()?.let { "Версия наблюдения: ${it.version}\n" }.orEmpty() else "") +
         screen.describe() +

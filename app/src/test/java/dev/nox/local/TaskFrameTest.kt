@@ -90,6 +90,85 @@ class TaskFrameTest {
         assertEquals(AgentTraceEvent.Stop(AgentStop.READ_ONLY_CYCLE), events.last())
     }
 
+    @Test fun localFocusedCheckIsStrictAndCloudStillRejectsPlan() {
+        val raw = """{"tool":"observe","plan":{"steps":["inspect"],"focus":0,"check":{"pkg":"example.app","resource":"value","text":"42"}}}"""
+        val parsed = AgentProtocol.parse(raw, true) as AgentDecision.Tool
+        assertEquals(ScreenCriterion.NodeText(resource = "example.app:id/value", expected = "42"),
+            parsed.plan?.check?.criterion)
+        assertThrows(IllegalArgumentException::class.java) { AgentProtocol.parse(raw) }
+        assertThrows(IllegalArgumentException::class.java) {
+            AgentProtocol.parse(raw.replace("\"text\":\"42\"", "\"status\":\"SATISFIED\""), true)
+        }
+        assertThrows(IllegalArgumentException::class.java) { SubgoalCheck("example.app", resource = "99:1") }
+        assertThrows(IllegalArgumentException::class.java) { SubgoalCheck("example.app", text = "42") }
+        assertThrows(IllegalArgumentException::class.java) { SubgoalCheck("example.app", resource = "other.app:id/value") }
+    }
+
+    @Test fun focusedCheckUsesOnlyFreshTrustedScreenAndRevisionsInvalidate() {
+        val pkg = "example.app"
+        val check = SubgoalCheck(pkg, resource = "value", text = "42")
+        val plan = TaskPlan(listOf("inspect"), 0, check)
+        val f = TaskFrame("original goal")
+        f.propose(plan)
+        val action = AgentDecision.Tool("observe", "")
+        val ok = ToolOutcome.Ok("screen says anything", pkg)
+        val field = GoalNode("$pkg:id/value", "value", text = "42")
+        fun screen(version: Long, nodes: List<GoalNode> = listOf(field), app: String = pkg) =
+            GoalObservation(version, app, nodes)
+        f.record(action, ok, screen(1))
+        assertEquals(PredicateVerdict.SATISFIED, f.checkVerdict())
+        assertEquals("SATISFIED", JSONObject(f.render()).getJSONObject("plan").getString("lastObservedCheck"))
+        f.record(action, ok, screen(2, listOf(field.copy(text = "43"))))
+        assertEquals(PredicateVerdict.CONTRADICTED, f.checkVerdict())
+        f.record(action, ok, screen(1))
+        assertEquals(PredicateVerdict.UNKNOWN, f.checkVerdict())
+        f.record(action, ok, screen(3, listOf(field, field)))
+        assertEquals(PredicateVerdict.UNKNOWN, f.checkVerdict())
+        f.record(action, ok, screen(4, app = "other.app"))
+        assertEquals(PredicateVerdict.UNKNOWN, f.checkVerdict())
+        f.record(action, ok, screen(5))
+        f.propose(plan.copy(steps = listOf("replan")))
+        assertEquals(PredicateVerdict.UNKNOWN, f.checkVerdict())
+        f.record(action, ok, screen(6))
+        f.beginTool()
+        assertEquals(PredicateVerdict.UNKNOWN, f.checkVerdict())
+        f.record(AgentDecision.Tool("click", "1"), ToolOutcome.Unverified("unknown"), screen(7))
+        assertEquals(PredicateVerdict.UNKNOWN, f.checkVerdict())
+        f.record(AgentDecision.Tool("apps", ""), ok, screen(8))
+        assertEquals(PredicateVerdict.UNKNOWN, f.checkVerdict())
+    }
+
+    @Test fun presenceRequiresUniqueEnabledNodeAndNeverInfersAbsence() {
+        val pkg = "example.app"
+        val check = SubgoalCheck(pkg, label = "Details")
+        val field = GoalNode("", "Details")
+        fun evaluate(nodes: List<GoalNode>) = PredicateEvaluator.evaluate(
+            GoalObservation(1, pkg, nodes), 0, pkg, listOf(check.criterion))
+        assertEquals(PredicateVerdict.SATISFIED, evaluate(listOf(field)))
+        assertEquals(PredicateVerdict.UNKNOWN, evaluate(emptyList()))
+        assertEquals(PredicateVerdict.UNKNOWN, evaluate(listOf(field, field)))
+        assertEquals(PredicateVerdict.UNKNOWN, evaluate(listOf(field.copy(enabled = false))))
+    }
+
+    @Test fun satisfiedFocusedCheckInformsReplanningButCannotVerifyOriginalGoal() {
+        val request = "Solve an unfamiliar task using the screen"
+        val plan = TaskPlan(listOf("inspect"), 0, SubgoalCheck("example.app"))
+        val events = mutableListOf<AgentTraceEvent>()
+        val prompts = mutableListOf<String>()
+        val core = AgentCore(decide = { prompt ->
+            prompts += prompt
+            if (prompts.size == 1) AgentDecision.Tool("observe", "", plan = plan)
+            else AgentDecision.Finish("success")
+        }, execute = { error("legacy") }, cancelled = { false }, goal = GoalState(request),
+            workingMemory = true, diagnostic = { events += it },
+            executeTyped = { ToolOutcome.Ok("not proof", "example.app") },
+            subgoalObservation = { GoalObservation(1, it, emptyList()) })
+        val result = core.run(request, "")
+        assertTrue(prompts[1].contains("\"lastObservedCheck\":\"SATISFIED\""))
+        assertTrue(result.contains("не подтверждено"))
+        assertEquals(AgentTraceEvent.Stop(AgentStop.UNSUPPORTED_GOAL), events.last())
+    }
+
     @Test fun calculatorEffectRequiresFreshSameUniqueFieldAndActualChange() {
         val pkg = "com.sec.android.app.popupcalculator"
         val field = EffectNode(listOf(1), "$pkg:id/calc_edt_formula", "EditText", "56", "", null, true, true)

@@ -59,12 +59,17 @@ internal object AgentProtocol {
         } else null
         val plan = if (hasPlan) {
             val p = obj.optJSONObject("plan") ?: error("plan должен быть объектом")
-            require(p.keys().asSequence().toSet() == setOf("steps", "focus")) { "plan: только steps и focus" }
+            val planKeys = p.keys().asSequence().toSet()
+            require(planKeys == setOf("steps", "focus") || planKeys == setOf("steps", "focus", "check")) {
+                "plan: только steps, focus и необязательный check"
+            }
             val steps = p.optJSONArray("steps") ?: error("plan.steps должен быть массивом")
             require(steps.length() in 1..4) { "plan: 1–4 шага" }
             val focus = p.opt("focus")
             require(focus is Int) { "plan.focus должен быть целым числом" }
-            TaskPlan((0 until steps.length()).map { steps.opt(it) as? String ?: error("plan: шаг должен быть строкой") }, focus)
+            val check = if ("check" in planKeys) SubgoalCheck.parse(
+                p.optJSONObject("check") ?: error("plan.check должен быть объектом")) else null
+            TaskPlan((0 until steps.length()).map { steps.opt(it) as? String ?: error("plan: шаг должен быть строкой") }, focus, check)
         } else null
         return AgentDecision.Tool(name, arg, text, expectation, observation, plan)
     }

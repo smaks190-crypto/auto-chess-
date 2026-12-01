@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** A plan is an advisory model proposal, never proof, a permission or an executable script. */
-internal data class TaskPlan(val steps: List<String>, val focus: Int) {
+internal data class TaskPlan(val steps: List<String>, val focus: Int, val check: SubgoalCheck? = null) {
     init {
         require(steps.size in 1..4 && focus in steps.indices) { "plan: 1–4 шага и индекс focus" }
         require(steps.all { it.isNotBlank() && it.length <= 90 && it.none { ch -> ch.isISOControl() } }) {
@@ -24,17 +24,34 @@ internal class TaskFrame(val origin: String) {
     private var currentPackage: String? = null
     private var initialPackage: String? = null
     private var observedMutations = 0
+    private val evidence = EvidenceStore()
+    private var lastObservationVersion = -1L
+    val needsObservation: Boolean get() = plan?.check != null
+
+    /** Never carry an old screen fact across a tool attempt (including a failed read).
+     * The executor's published observation version, not a planner value, is the clock. */
+    fun beginTool() = evidence.invalidate(lastObservationVersion)
+
+    fun checkVerdict(): PredicateVerdict {
+        val check = plan?.check ?: return PredicateVerdict.UNKNOWN
+        return PredicateEvaluator.evaluate(evidence.current(), -1L, check.pkg, listOf(check.criterion))
+    }
 
     fun propose(proposal: TaskPlan) {
         if (plan != proposal) {
+            beginTool()
             plan = proposal.copy(steps = proposal.steps.toList())
             revision++
         }
     }
 
-    fun record(action: AgentDecision.Tool, outcome: ToolOutcome) {
+    fun record(action: AgentDecision.Tool, outcome: ToolOutcome, observation: GoalObservation? = null) {
+        beginTool()
         val result = AgentTraceEvent.result(action.name, outcome, true)
         val pkg = (outcome as? ToolOutcome.Ok)?.pkg
+        if (needsObservation && observation != null && observation.pkg == pkg &&
+            action.name in setOf("observe", "launch", "click", "type", "scroll", "back", "home") &&
+            evidence.record(observation)) lastObservationVersion = observation.seq
         if (pkg != null) {
             if (initialPackage == null) initialPackage = pkg
             currentPackage = pkg
@@ -53,8 +70,14 @@ internal class TaskFrame(val origin: String) {
     fun render(): String {
         val obj = JSONObject()
             .put("planRevision", revision)
-            .put("plan", plan?.let { JSONObject().put("steps", JSONArray(it.steps)).put("focus", it.focus) }
-                ?: JSONObject.NULL)
+            .put("plan", plan?.let { current ->
+                JSONObject().put("steps", JSONArray(current.steps)).put("focus", current.focus).apply {
+                    current.check?.let { check ->
+                        put("check", check.json())
+                        put("lastObservedCheck", checkVerdict().name)
+                    }
+                }
+            } ?: JSONObject.NULL)
             .put("firstObservedApp", initialPackage?.take(100) ?: JSONObject.NULL)
             .put("lastObservedApp", currentPackage?.take(100) ?: JSONObject.NULL)
             .put("observedMutations", observedMutations)
