@@ -2063,6 +2063,8 @@ class NoxService : Service() {
                     if (event is AgentTraceEvent.Stop) {
                         if (terminalRecorded) return
                         terminalRecorded = true
+                        if (event.code == AgentStop.GOAL_ALREADY_SATISFIED)
+                            actionDetail = "Целевое состояние уже было достигнуто; действие не требовалось."
                     }
                     runCatching {
                         android.util.Log.i("NoxAgentTrace", event.json())
@@ -2073,7 +2075,8 @@ class NoxService : Service() {
                 try {
                 val inferredSearch = if (!preferCloud && !deterministic && image == null && unlocked() &&
                     !originalGoal.arithmetic && !originalGoal.searchNavigation && !originalGoal.telegramDraftGoal &&
-                    !originalGoal.telegramOpenWrite) model.interpretSearch(text, stop, ::recordDiagnostic) else null
+                    !originalGoal.telegramOpenWrite && originalGoal.screenGoal == null &&
+                    SearchNavigation.mayInterpret(text)) model.interpretSearch(text, stop, ::recordDiagnostic) else null
                 val goal = inferredSearch?.let { GoalState(text, it) } ?: originalGoal
                 main.post {
                     if (!destroyed && generating && !generationCancelled) {

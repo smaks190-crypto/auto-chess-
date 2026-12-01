@@ -277,7 +277,7 @@ internal class AndroidAgentTools(
         val started = SystemClock.elapsedRealtime()
         try {
         val pkg = root.packageName?.toString().orEmpty()
-        require(permitted(pkg)) { "Этот экран не доступен агенту: " + pkg }
+        require(permitted(pkg) && goal.screenScopeAllows(pkg)) { "Этот экран не доступен агенту: " + pkg }
         require(permissions.allowed(pkg)) { "Нет разрешения на управление текущим приложением" }
         // Extra reads are scoped to exact arithmetic or the explicit read-only probe.
         val geometryAtStart = if (collectGeometry) windowGeometry(root)
@@ -420,6 +420,12 @@ internal class AndroidAgentTools(
     }
 
     private fun fastDecisionUnbound(): AgentDecision? {
+        if (goal.screenGoal != null) {
+            val screen = snapshot
+            if (screen == null) return if (goal.hasLaunched) null
+                else goal.screenLaunchPackage(apps)?.let { AgentDecision.Tool("launch", it) }
+            return if (goal.finish(goalObservation(screen)) != null) AgentDecision.Finish("") else null
+        }
         if (goal.explicitClick) {
             val current = snapshot
             if (current == null) return if (goal.hasLaunched) null
@@ -884,6 +890,9 @@ internal class AndroidAgentTools(
     private fun authorize(pkg: String, explicitlyRequested: Boolean = false) {
         checkActive()
         require(permitted(pkg)) { "Управление этим приложением запрещено" }
+        if (goal.screenGoal != null && (goal.screenLaunchPackage(apps) != pkg ||
+                goal.hasLaunched && !goal.screenScopeAllows(pkg)))
+            throw AgentPreDispatchDenied("Для этой задачи доступно только указанное приложение.")
         if (permissions.blocked(pkg)) throw AgentPreDispatchDenied("Управление «" + appLabel(pkg) + "» запрещено в настройках Нокса.")
         if (permissions.allowed(pkg)) return
         if (explicitlyRequested) {
@@ -1004,7 +1013,7 @@ internal class AndroidAgentTools(
         // prompt merely because a cloud planner chose its projected field.
         val exactSearch = goal.safeSearchAction(beforeGoal, action.name, target.id, action.text)
         val safeSearch = !cloudSearchTyping && exactSearch
-        val calculatorKey = !cloudSearchTyping &&
+        val calculatorKey = !cloudSearchTyping && goal.screenGoal == null &&
             AgentPermissionPolicy.safeAction(before.pkg, action.name, target.label, target.resource, target.kind)
         val genericCalculatorKey = calculatorKey && !goal.arithmetic && !goal.searchNavigation &&
             !goal.telegramDraftGoal && !goal.explicitClick
@@ -1275,6 +1284,8 @@ internal class AndroidAgentTools(
             calcPlan?.revoke()
             throw AgentDenied("Для разрешённого плана допустимы только подтверждённые клавиши. Задача остановлена.")
         }
+        if (goal.screenGoal != null && action.name !in setOf("apps", "launch", "observe", "click", "scroll", "back"))
+            return ToolOutcome.RejectedBeforeAction("Для показа экрана допустима только навигация без ввода текста.")
         if (goal.explicitClick && action.name !in setOf("apps", "launch", "observe", "click"))
             return ToolOutcome.RejectedBeforeAction("Запрошено только нажатие конкретной кнопки.")
         if (goal.explicitClick && action.name == "launch" && goal.clickApp == null)
@@ -1313,6 +1324,8 @@ internal class AndroidAgentTools(
                     "Сначала вызови apps по имени приложения из запроса. Запуск не выполнялся. Не угадывай пакет.", RejectionReason.APP_NOT_DISCOVERED)
                 if (!goal.matchesSearchApp(action.arg, label))
                     return ToolOutcome.RejectedBeforeAction("Выбрано не то приложение. Найди через apps именно приложение из запроса.", RejectionReason.APP_LABEL_MISMATCH)
+                if (goal.screenGoal != null && goal.screenLaunchPackage(apps) != action.arg)
+                    return ToolOutcome.RejectedBeforeAction("Запрошенное приложение не определено однозначно.", RejectionReason.APP_LABEL_MISMATCH)
                 val explicitlyRequested = goal.explicitlyRequestedLaunch(action.arg, apps)
                 authorize(action.arg, explicitlyRequested)
                 goal.launched(action.arg, label)

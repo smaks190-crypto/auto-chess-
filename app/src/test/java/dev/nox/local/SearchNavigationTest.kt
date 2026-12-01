@@ -17,6 +17,21 @@ class SearchNavigationTest {
         assertNull(SearchNavigation.interpretedRequest(text, "SEARCH\nтг\nпривет\nSEND"))
     }
 
+    @Test fun modelCannotReduceCompoundOrNegativeRequestToSearch() {
+        val answer = "SEARCH\nTelegram\nпривет"
+        val invalid = listOf(
+            "Открой Telegram и сравни чаты, потом вбей в поиск привет",
+            "Не открывай Telegram и вбей в поиск привет",
+            "Открой Telegram и вбей в поиск привет, затем отправь привет",
+            "Открой Telegram и вбей в поиск привет и привет",
+            "Открой Telegram и отправь привет")
+        invalid.forEach { request ->
+            assertFalse(request, SearchNavigation.mayInterpret(request))
+            assertNull(request, SearchNavigation.interpretedRequest(request, answer))
+            assertFalse(request, GoalState(request, SearchNavigation.Request("Telegram", "привет")).searchNavigation)
+        }
+    }
+
     private val pkg = "org.telegram.messenger.web"
     private val back = GoalNode("", "Назад", "2", description = "Назад", kind = "ImageView", clickable = true)
     private val composer = GoalNode("", "Сообщение", "1", hint = "Сообщение", kind = "EditText", editable = true, clickable = true)

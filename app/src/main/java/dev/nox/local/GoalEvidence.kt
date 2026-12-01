@@ -28,6 +28,7 @@ internal enum class PredicateVerdict { SATISFIED, CONTRADICTED, UNKNOWN }
  * model-supplied "done" flag. All node predicates require a unique enabled match. */
 internal sealed interface ScreenCriterion {
     data object Foreground : ScreenCriterion
+    data class VisibleText(val value: String) : ScreenCriterion
     data class NodePresent(val resource: String? = null, val label: String? = null) : ScreenCriterion
     data class NodeText(val resource: String? = null, val label: String? = null,
         val kind: String? = null, val editable: Boolean? = null,
@@ -41,6 +42,7 @@ internal object CriteriaLint {
         return criteria.all {
             when (it) {
                 ScreenCriterion.Foreground -> true
+                is ScreenCriterion.VisibleText -> it.value.isNotBlank() && it.value.length <= 120 && it.value.none(Char::isISOControl)
                 is ScreenCriterion.NodePresent -> listOfNotNull(it.resource, it.label).let { selectors ->
                     selectors.isNotEmpty() && selectors.all { value -> value.isNotBlank() && value.length <= 300 }
                 }
@@ -66,6 +68,12 @@ internal object PredicateEvaluator {
         val results = criteria.map { criterion ->
             when (criterion) {
                 ScreenCriterion.Foreground -> PredicateVerdict.SATISFIED
+                is ScreenCriterion.VisibleText -> {
+                    // Exact actual text on a non-editable visible node. Never accept a
+                    // guessed label, partial substring, or text typed into an input.
+                    if (observation.nodes.count { !it.editable && it.text == criterion.value } == 1)
+                        PredicateVerdict.SATISFIED else PredicateVerdict.UNKNOWN
+                }
                 is ScreenCriterion.NodePresent -> {
                     val match = observation.nodes.singleOrNull { n -> n.enabled &&
                         (criterion.resource == null || n.resource == criterion.resource) &&

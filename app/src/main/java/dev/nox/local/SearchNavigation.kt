@@ -23,18 +23,27 @@ internal object SearchNavigation {
         Сообщение пользователя: ${input}
     """.trimIndent()
 
-    fun interpretedRequest(input: String, output: String): Request? {
-        val lines = output.trim().lines()
-        if (lines.size != 3 || lines[0] != "SEARCH") return null
-        val app = lines[1]
-        val query = lines[2]
-        if (!app.matches(Regex("[\\p{L}0-9 ._-]{1,80}")) || app.isBlank() ||
-            query.length !in 1..80 || query.isBlank() || query.any(Char::isISOControl)) return null
-        val appMatch = Regex("(?<![\\p{L}0-9_])${Regex.escape(app)}(?![\\p{L}0-9_])")
-            .find(input) ?: return null
-        val suffix = input.substring(appMatch.range.last + 1).trimEnd().trimEnd('.', '!', '?')
-        if (!suffix.endsWith(" ${query}") && !suffix.endsWith(" \"${query}\"")) return null
+    // The model may suggest a search interpretation, but only a complete,
+    // unambiguous original request can authorize the deterministic search shortcut.
+    private val interpretationEnvelope = Regex(
+        """^(?:открой|запусти)\s+([\p{L}0-9 ._-]{1,80}?)\s+и\s+(?:вбей|набери|введи|напиши)\s+в\s+поиск(?:е)?\s+("[^"\r\n]{1,80}"|[\p{L}0-9_-]{1,80})[.!]?$""",
+        RegexOption.IGNORE_CASE)
+    private fun interpretationCandidate(input: String): Request? {
+        val m = interpretationEnvelope.matchEntire(input.trim()) ?: return null
+        val app = m.groupValues[1].trim()
+        val query = m.groupValues[2].removeSurrounding("\"")
+        if (app.isBlank() || query.isBlank() || query.any(Char::isISOControl) ||
+            Regex("""(?i)\s+(?:и|или|потом|затем|and|or|then)\s+""").containsMatchIn(app)) return null
         return Request(app, query)
+    }
+
+    fun mayInterpret(input: String): Boolean = interpretationCandidate(input) != null
+
+    fun interpretedRequest(input: String, output: String): Request? {
+        val candidate = interpretationCandidate(input) ?: return null
+        val lines = output.trim().lines()
+        return candidate.takeIf { lines.size == 3 && lines[0] == "SEARCH" &&
+            lines[1] == candidate.app && lines[2] == candidate.query }
     }
 
     fun request(input: String): Request? {

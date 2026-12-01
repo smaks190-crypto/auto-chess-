@@ -16,11 +16,17 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
         private val expression = Regex("(?<![0-9.,-])([0-9]{1,12})\\s*([+−-])\\s*([0-9]{1,12})(?![0-9.,])")
         private val numberWords = mapOf("ноль" to "0", "один" to "1", "два" to "2", "три" to "3", "четыре" to "4", "пять" to "5", "шесть" to "6", "семь" to "7", "восемь" to "8", "девять" to "9")
     }
-    private val searchRequest = SearchNavigation.request(request) ?: interpretedSearch
-    private val telegramDraft = TelegramDraft.request(request)
-    val telegramOpenWrite = TelegramDraft.openWriteNeedsClarification(request)
+    val screenGoal = UserScreenGoal.parse(request)
+    val screenTarget: String? get() = screenGoal?.app
+    private val searchRequest = if (screenGoal != null) null else SearchNavigation.request(request) ?:
+        interpretedSearch?.takeIf { proposed ->
+            proposed.query != null && SearchNavigation.interpretedRequest(request,
+                "SEARCH\n${proposed.app}\n${proposed.query}") == proposed
+        }
+    private val telegramDraft = if (screenGoal == null) TelegramDraft.request(request) else null
+    val telegramOpenWrite = screenGoal == null && TelegramDraft.openWriteNeedsClarification(request)
     private val clickRequest = ExplicitClick.parse(request).takeIf {
-        searchRequest == null && telegramDraft == null && !telegramOpenWrite
+        screenGoal == null && searchRequest == null && telegramDraft == null && !telegramOpenWrite
     }
     val explicitClick: Boolean get() = clickRequest != null
     val clickApp = clickRequest?.app
@@ -37,7 +43,7 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
     private val match = expression.findAll(normalized).toList().singleOrNull()
         ?.takeIf { m ->
             val remainder = normalized.removeRange(m.range)
-            searchRequest == null && clickRequest == null && (normalized.contains("calculator") || normalized.contains("калькулятор")) &&
+            screenGoal == null && searchRequest == null && clickRequest == null && (normalized.contains("calculator") || normalized.contains("калькулятор")) &&
                 remainder.none { it.isDigit() || it in "+−-*/×÷=" } &&
                 m.groupValues[1].let { it == "0" || !it.startsWith("0") } &&
                 m.groupValues[3].let { it == "0" || !it.startsWith("0") }
@@ -64,14 +70,14 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
     }
     // The existing Russian command grammar recognizes a single explicit app launch.
     // Follow-up actions and unknown requests remain on the ordinary guarded path.
-    val directOpenTarget: String? = if (searchRequest == null && telegramDraft == null && !telegramOpenWrite && !explicitClick)
+    val directOpenTarget: String? = if (screenGoal == null && searchRequest == null && telegramDraft == null && !telegramOpenWrite && !explicitClick)
         (PhoneCommands.parse(request) as? PhoneCommand.Open)?.app else null
     val requiresNoModel: Boolean get() = telegramDraftGoal || telegramOpenWrite || directOpenTarget != null || searchNavigation || explicitClick
     fun directOpenPackage(candidates: Map<String, String>): String? {
         val target = directOpenTarget ?: return null
         return candidates.entries.singleOrNull { SearchNavigation.matchesApp(target, it.value, it.key) }?.key
     }
-    private val openTarget = if (telegramOpenWrite) "Telegram" else directOpenTarget ?: Regex("^(?:открой|запусти|open|launch)\\s+([\\p{L}0-9 ._-]+?)[.!?]?\\s*$", RegexOption.IGNORE_CASE)
+    private val openTarget = if (screenGoal != null) null else if (telegramOpenWrite) "Telegram" else directOpenTarget ?: Regex("^(?:открой|запусти|open|launch)\\s+([\\p{L}0-9 ._-]+?)[.!?]?\\s*$", RegexOption.IGNORE_CASE)
         .matchEntire(request.trim())?.groupValues?.get(1)?.trim()
         ?.takeUnless { Regex("(?i)\\s+(?:and|then|и|потом|затем)\\s+").containsMatchIn(it) }
     /** The user's explicitly named app authorizes this task only, not its mutations.
@@ -79,7 +85,7 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
     fun explicitlyRequestedLaunch(pkg: String, candidates: Map<String, String>): Boolean {
         if (!allowsLaunch(pkg) || pkg !in candidates) return false
         if (directOpenPackage(candidates) == pkg || searchLaunchPackage(candidates) == pkg ||
-            clickLaunchPackage(candidates) == pkg ||
+            clickLaunchPackage(candidates) == pkg || screenLaunchPackage(candidates) == pkg ||
             (exactArithmetic && pkg == CALC) ||
             (publicAvitoLookup && pkg == CLOUD_AVITO_PACKAGE)) return true
         val target = (PhoneCommands.parse(request) as? PhoneCommand.OpenWithFollowUp)?.app ?: return false
@@ -103,10 +109,10 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
     val telegramDraftText = telegramDraft?.text
     val telegramSendRequested = telegramDraft?.send == true
     val telegramDraftGoal: Boolean get() = telegramDraft != null
-    val supported: Boolean get() = formula != null || openTarget != null || searchNavigation || telegramDraftGoal || explicitClick
+    val supported: Boolean get() = screenGoal != null || formula != null || openTarget != null || searchNavigation || telegramDraftGoal || explicitClick
     fun matchesSearchApp(pkg: String, label: String): Boolean =
         if (telegramOpenWrite) TelegramDraft.isTelegram(pkg)
-        else (directOpenTarget ?: searchTarget ?: clickApp)?.let { SearchNavigation.matchesApp(it, label, pkg) } ?: true
+        else (screenTarget ?: directOpenTarget ?: searchTarget ?: clickApp)?.let { SearchNavigation.matchesApp(it, label, pkg) } ?: true
     val arithmetic: Boolean get() = formula != null
     val publicAvitoLookup = RequestRouter.publicAvitoLookup(request)
     fun allowsLaunch(pkg: String) = (!arithmetic || pkg == CALC) &&
@@ -137,6 +143,12 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
     private var nextSeq = 0L
     private var launchName: String? = null
     private var launchPkg: String? = null
+    fun screenLaunchPackage(candidates: Map<String, String>): String? {
+        val target = screenTarget ?: return null
+        return candidates.entries.singleOrNull { SearchNavigation.matchesApp(target, it.value, it.key) }?.key
+    }
+    fun screenScopeAllows(pkg: String): Boolean = screenGoal == null || pkg == launchPkg
+    val screenAlreadySatisfied: Boolean get() = screenGoal != null && lastMutation < 0
     fun sequence() = ++nextSeq
     val hasLaunched: Boolean get() = launchPkg != null
     fun launched(pkg: String, label: String) { launchPkg = pkg; launchName = label }
@@ -300,6 +312,15 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
         if (finishEvidence.current() != o && !finishEvidence.record(o)) return null
         if (PredicateEvaluator.evaluate(finishEvidence.current(), lastMutation, o.pkg,
                 listOf(ScreenCriterion.Foreground)) != PredicateVerdict.SATISFIED) return null
+        screenGoal?.let { requested ->
+            val pkg = launchPkg ?: return null
+            if (!SearchNavigation.matchesApp(requested.app, launchName.orEmpty(), pkg) ||
+                PredicateEvaluator.evaluate(finishEvidence.current(), lastMutation, pkg,
+                    requested.criteria()) != PredicateVerdict.SATISFIED) return null
+            val values = requested.texts.joinToString(" и ") { "«" + it + "»" }
+            return if (screenAlreadySatisfied) "Нужный экран уже открыт. Подтверждён текст: " + values + "."
+                else "На текущем экране приложения " + launchName + " подтверждён текст: " + values + "."
+        }
         if (explicitClick) {
             val seq = verifiedClickSeq ?: return null
             return if (o.pkg == verifiedClickPkg && o.seq >= seq)
