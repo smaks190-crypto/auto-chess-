@@ -56,6 +56,12 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
         Regex("(?:$en|$ru)[.!]?").matches(normalized.trim())
     }
     val exactArithmetic: Boolean get() = fastArithmetic
+    // Reuse the already independently recognized exact goal, not a planner guess.
+    val knownInitialPackage: String? get() = when {
+        exactArithmetic -> CALC
+        publicAvitoLookup -> CLOUD_AVITO_PACKAGE
+        else -> null
+    }
     // The existing Russian command grammar recognizes a single explicit app launch.
     // Follow-up actions and unknown requests remain on the ordinary guarded path.
     val directOpenTarget: String? = if (searchRequest == null && telegramDraft == null && !telegramOpenWrite && !explicitClick)

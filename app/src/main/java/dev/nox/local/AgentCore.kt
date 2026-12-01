@@ -57,10 +57,12 @@ internal fun <T> awaitAgentUi(task: FutureTask<T>, timeoutMillis: Long = 5000): 
 }
 
 /** Control status is separate from untrusted screen text. */
+internal enum class RejectionReason { WRONG_GOAL_APP, APP_NOT_DISCOVERED, APP_POLICY_BLOCKED, APP_LABEL_MISMATCH }
+
 internal sealed interface ToolOutcome {
     val text: String
     data class Ok(override val text: String, val pkg: String? = null) : ToolOutcome
-    data class RejectedBeforeAction(override val text: String) : ToolOutcome
+    data class RejectedBeforeAction(override val text: String, val reason: RejectionReason? = null) : ToolOutcome
     data class Failed(override val text: String) : ToolOutcome
     data class Unverified(override val text: String) : ToolOutcome
     data class LaunchRecheck(override val text: String) : ToolOutcome
@@ -102,7 +104,9 @@ internal class AgentCore(
     private val fastDecision: () -> AgentDecision? = { null },
     private val trace: (String) -> Unit = {},
     private val runVerifiedGoal: (Int) -> String? = { null },
-    private val diagnostic: (AgentTraceEvent) -> Unit = {}
+    private val diagnostic: (AgentTraceEvent) -> Unit = {},
+    // Production inventory seam; legacy and scripted executors can omit it.
+    private val discoveredApp: ((String) -> Boolean)? = null
 ) {
     fun run(request: String, history: String): String {
         var stopped = false
@@ -198,11 +202,13 @@ internal class AgentCore(
                 "Действие не выполнено. " + last.text.take(260)
             else answer
         }
+        val initialPackage = goal?.knownInitialPackage?.takeIf { executeTyped != null && discoveredApp != null }
         repeat(maxSteps) { step ->
             if (cancelled()) return stop(AgentStop.CANCELLED, "Задача отменена.")
             // Exact, independently verified goals may use a bounded local cycle.
             // Null means not admitted: the ordinary path remains unchanged.
-            if (goal?.arithmetic == true && executeTyped != null && lastOutcome is ToolOutcome.Ok &&
+            if (!(initialPackage != null && step <= 1) &&
+                goal?.arithmetic == true && executeTyped != null && lastOutcome is ToolOutcome.Ok &&
                 !pendingGoalCorrection && maxSteps - step > 1) {
                 val batch = try { runVerifiedGoal(maxSteps - step - 1) }
                 catch (denied: AgentDenied) { return stop(deniedStop(denied, AgentStop.BATCH_DENIED), denied.message ?: "Задача остановлена.") }
@@ -211,7 +217,15 @@ internal class AgentCore(
             }
             // Only a typed, successful screen outcome can authorize a deterministic next decision.
             // Unknown outcomes stop below, and pre-action rejection requires fresh observation.
+            // Exact package constraints are already known locally. Discover the
+            // real installed package first, then use the same guarded launch.
+            // Never ask the model to guess another app or retry a failed launch.
+            if (initialPackage != null && step == 1 &&
+                (lastOutcome !is ToolOutcome.Ok || discoveredApp?.invoke(initialPackage) != true))
+                return stop(AgentStop.DEAD_END_OPEN, "Запрошенное приложение не найдено среди доступных. Запуск не выполнялся.")
             var action: AgentDecision? = when {
+                initialPackage != null && step == 0 -> AgentDecision.Tool("apps", initialPackage)
+                initialPackage != null && step == 1 -> AgentDecision.Tool("launch", initialPackage)
                 goal?.explicitClick == true && executeTyped != null && step == 0 ->
                     goal.clickApp?.let { AgentDecision.Tool("apps", it) } ?: AgentDecision.Tool("observe", "")
                 goal?.explicitClick == true && executeTyped != null && lastOutcome is ToolOutcome.Ok -> fastDecision()
@@ -349,6 +363,8 @@ internal class AgentCore(
                     trace("step=${step + 1} outcome=" + outcome.javaClass.simpleName)
                     val result = outcome.text
                     if (outcome is ToolOutcome.RejectedBeforeAction) {
+                        if (initialPackage != null && step <= 1)
+                            return stop(AgentStop.DEAD_END_OPEN, result)
                         if (decision.name == "observe") return stop(AgentStop.OBSERVE_REJECTED, result)
                         pendingGoalCorrection = true
                         if (++goalRejections >= 3)
@@ -420,6 +436,8 @@ internal class AgentCore(
                         return@repeat
                     }
                     if (outcome is ToolOutcome.Failed) {
+                        if (initialPackage != null && step <= 1)
+                            return stop(AgentStop.DEAD_END_OPEN, result)
                         if (goal?.telegramDraftGoal == true) return stop(AgentStop.TG_DRAFT_TOOL_FAILED, "Действие не выполнено. " + outcome.text.take(260))
                         val fingerprint = decision.name + ":" + decision.arg + ":" + result.take(150)
                         consecutiveFailures = if (fingerprint == lastFailure) consecutiveFailures + 1 else 1

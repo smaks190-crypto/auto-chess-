@@ -60,6 +60,7 @@ internal class AndroidAgentTools(
     // Accessed only by tasks on the main thread.
     private var activeUiBudget: UiOperationBudget? = null
     private val apps = mutableMapOf<String, String>()
+    fun discoveredApp(pkg: String): Boolean = pkg in apps
     private val observationVersions = ObservationVersions()
     private var snapshot: Screen? = null
         set(value) {
@@ -1275,7 +1276,7 @@ internal class AndroidAgentTools(
             return ToolOutcome.RejectedBeforeAction("Для этой задачи нужны только кнопки калькулятора.")
         if (action.name == "launch" && !goal.allowsLaunch(action.arg))
             return ToolOutcome.RejectedBeforeAction(if (goal.publicAvitoLookup) "Для этого поиска нужен Avito."
-                else "Запрошено другое приложение.")
+                else "Запрошено другое приложение.", RejectionReason.WRONG_GOAL_APP)
         return when (action.name) {
             "apps" -> {
                 val pm = context.packageManager
@@ -1291,11 +1292,11 @@ internal class AndroidAgentTools(
             }
             "launch" -> {
                 if (!permitted(action.arg))
-                    return ToolOutcome.RejectedBeforeAction("Пакет запрещён политикой управления.")
+                    return ToolOutcome.RejectedBeforeAction("Пакет запрещён политикой управления.", RejectionReason.APP_POLICY_BLOCKED)
                 val label = apps[action.arg] ?: return ToolOutcome.RejectedBeforeAction(
-                    "Сначала вызови apps по имени приложения из запроса. Запуск не выполнялся. Не угадывай пакет.")
+                    "Сначала вызови apps по имени приложения из запроса. Запуск не выполнялся. Не угадывай пакет.", RejectionReason.APP_NOT_DISCOVERED)
                 if (!goal.matchesSearchApp(action.arg, label))
-                    return ToolOutcome.RejectedBeforeAction("Выбрано не то приложение. Найди через apps именно приложение из запроса.")
+                    return ToolOutcome.RejectedBeforeAction("Выбрано не то приложение. Найди через apps именно приложение из запроса.", RejectionReason.APP_LABEL_MISMATCH)
                 val explicitlyRequested = goal.explicitlyRequestedLaunch(action.arg, apps)
                 authorize(action.arg, explicitlyRequested)
                 goal.launched(action.arg, label)

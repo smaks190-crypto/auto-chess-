@@ -85,7 +85,7 @@ internal sealed interface AgentTraceEvent {
     data class Stop(val code: AgentStop) : AgentTraceEvent
     data class Batch(val status: LoopStatus, val confirmed: Int, val speculativeHits: Int, val elapsedMs: Long,
         val abort: PreDispatchReason? = null) : AgentTraceEvent
-    data class Result(val tool: TraceTool, val outcome: TraceOutcome) : AgentTraceEvent
+    data class Result(val tool: TraceTool, val outcome: TraceOutcome, val reason: RejectionReason? = null) : AgentTraceEvent
     data class ApprovalPrompt(val kind: ApprovalPromptKind) : AgentTraceEvent
     /** Evidence only: no node identifiers, coordinates, state strings or hashes. */
     data class GeometryMismatch(val delta: StabilityDelta, val evidence: WindowShiftEvidence,
@@ -119,7 +119,8 @@ internal sealed interface AgentTraceEvent {
         is ScreenProbe -> """{"ev":"screen_probe","end":"${report.end.name}","complete":${report.complete},"samples":[""" +
             report.samples.take(20).joinToString(",") { """{"elapsedMs":${it.elapsedMs},"readMs":${it.readMs},"nodeCount":${it.nodeCount},"geometry":"${it.geometry.name}","change":"${it.change.name}","baselineChange":"${it.baselineChange.name}","boundsChanges":${it.boundsChanges},"contentChanges":${it.contentChanges},"rootCompared":${it.rootCompared},"rootChanged":${it.rootChanged},"geometryChangeMask":${it.geometryChangeMask},"rigidTranslation":${it.rigidTranslation},"windowExplained":${it.windowExplained}}""" } + "]}"
         is ApprovalPrompt -> """{"ev":"approval_prompt","kind":"${kind.name}"}"""
-        is Result -> """{"ev":"outcome","tool":"${tool.name}","outcome":"${outcome.name}"}"""
+        is Result -> """{"ev":"outcome","tool":"${tool.name}","outcome":"${outcome.name}"""" +
+            (reason?.let { ",\"reason\":\"${it.name}\"" } ?: "") + "}"
         is PlannerCall -> """{"ev":"inference","modelRole":"TACTICAL","latencyMs":${elapsedMs.coerceAtLeast(0)},"outcome":"${outcome.name}","ttftMs":null,"inputTokens":null,"outputTokens":null}"""
         is NativeInference -> """{"ev":"native_inference","modelRole":"${role.name}","outcome":"${outcome.name}","latencyMs":${elapsedMs.coerceAtLeast(0)},"firstChunkMs":${firstChunkMs?.takeIf { it >= 0 }},"ttftMs":${ttftMs?.takeIf { it >= 0 }},"inputTokens":null,"outputTokens":${outputTokens?.takeIf { it > 0 }},"decodeTokensPerSecond":${decodeTokensPerSecond?.takeIf { it.isFinite() && it > 0 }},"outputLimit":$outputLimit,"thinkingBudget":$thinkingBudget}"""
     }
@@ -139,7 +140,7 @@ internal sealed interface AgentTraceEvent {
                 is ToolOutcome.LaunchRecheck -> TraceOutcome.LAUNCH_RECHECK
                 is ToolOutcome.NeedsUserTap -> TraceOutcome.NEEDS_USER_TAP
             }
-            return Result(tool, status)
+            return Result(tool, status, (outcome as? ToolOutcome.RejectedBeforeAction)?.reason)
         }
     }
 }
