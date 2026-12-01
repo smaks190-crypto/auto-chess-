@@ -76,7 +76,7 @@ internal class AgentApprovalPanel private constructor(
                     textSize = 21f
                     setTextColor(Color.WHITE)
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    accessibilityHeading = true
+                    setAccessibilityHeading(true)
                 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 addView(TextView(context).apply {
                     text = label
@@ -106,7 +106,8 @@ internal class AgentApprovalPanel private constructor(
             val buttons = mutableListOf<Button>()
             var chosen = false
             options.forEachIndexed { index, option ->
-                val primary = index == 0
+                // Prefer a task-scoped grant visually, without changing any choice index.
+                val primary = if (options.size == 4) index == 1 else index == 0
                 val permanentDeny = options.size == 4 && index == 2
                 val fill = when {
                     primary -> 0xFFC5B4FF.toInt()

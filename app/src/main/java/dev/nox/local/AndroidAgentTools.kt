@@ -965,15 +965,16 @@ internal class AndroidAgentTools(
                 .getBoolean("reduce_motion", false)
             AgentApprovalPanel.show(service, label, options, reduceMotion,
                 onChoice = { index -> decision.complete(index) },
-                onFailure = { decision.completeExceptionally(AgentPreDispatchDenied(
-                    "Не удалось закрыть подтверждение. Задача остановлена.")) })
+                onFailure = { decision.complete(-1) })
         }
         try {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
             while (System.nanoTime() < deadline) {
                 checkActive()
                 try {
-                    return decision.get(200, TimeUnit.MILLISECONDS)
+                    val choice = decision.get(200, TimeUnit.MILLISECONDS)
+                    if (choice < 0) throw AgentPreDispatchDenied("Не удалось закрыть подтверждение. Задача остановлена.")
+                    return choice
                 } catch (_: TimeoutException) {}
             }
             throw AgentPreDispatchDenied("Время ожидания подтверждения истекло. Задача остановлена.")
