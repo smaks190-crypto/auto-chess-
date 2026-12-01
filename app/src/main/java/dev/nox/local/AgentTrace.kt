@@ -36,6 +36,7 @@ internal enum class AgentStop {
     TG_DRAFT_TOOL_FAILED,
     TOOL_FAILURE_REPEAT,
     READ_ONLY_CYCLE,
+    NAVIGATION_CYCLE,
     STEP_LIMIT,
     UNSUPPORTED_GOAL,
     LAUNCH_NEEDS_TAP,
@@ -65,7 +66,7 @@ internal enum class TraceOutcome {
     FORBIDDEN_BEFORE_DISPATCH, DENIAL_PHASE_UNKNOWN, READ_ERROR
 }
 
-internal enum class RecoveryEvent { READ_STAGNATION, BLOCKED_PREVIOUS_LAUNCH }
+internal enum class RecoveryEvent { READ_STAGNATION, BLOCKED_PREVIOUS_LAUNCH, NAVIGATION_CYCLE, NAVIGATION_EXHAUSTED }
 
 internal enum class ApprovalPromptKind { APP_ACCESS, NODE_ACTION, MEDIA_VOLUME }
 

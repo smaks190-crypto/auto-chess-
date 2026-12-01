@@ -9,6 +9,12 @@ internal class RecoveryLadder {
     private val blockedLaunches = linkedMapOf<String, RejectionReason>()
     private var lastScreen: ScreenState? = null
     private var lastVersion = 0L
+    private val navigation = NavigationCycle<ScreenState>()
+    val navigationVerdict: NavigationCycleVerdict get() = navigation.verdict
+    var navigationSignal: RecoveryEvent? = null
+        private set
+    val navigationHint: String? get() = if (navigationVerdict == NavigationCycleVerdict.REPEATED)
+        "Одинаковый маршрут между экранами повторён дважды. Выбери другой доступный переход или уточни цель. Не повторяй тот же маршрут." else null
     var readCount = 0
         private set
     var hint: String? = null
@@ -22,6 +28,7 @@ internal class RecoveryLadder {
      * change with discovery. Neither a generic failure nor UNKNOWN is a negative proof. */
     fun record(action: AgentDecision.Tool, outcome: ToolOutcome, observation: GoalObservation?) {
         readCount = 0
+        navigationSignal = null
         if (outcome is ToolOutcome.RejectedBeforeAction) {
             val reason = outcome.reason
             if (action.name == "launch" &&
@@ -38,12 +45,37 @@ internal class RecoveryLadder {
             }
             return
         }
-        if (outcome !is ToolOutcome.Ok) return
+        if (outcome !is ToolOutcome.Ok) {
+            navigation.reset()
+            return
+        }
         val current = observation?.takeIf {
             it.pkg == outcome.pkg && it.seq > lastVersion && it.seq > 0
         }?.let {
             lastVersion = it.seq
             ScreenState(it.pkg, it.nodes.map { n -> n.copy(id = "") })
+        }
+        val previousVerdict = navigation.verdict
+        when (action.name) {
+            "observe" -> navigation.observe(current)
+            "apps" -> Unit
+            "click", "scroll", "back" -> {
+                if (current == null || lastScreen?.pkg != current.pkg) {
+                    navigation.reset()
+                    navigation.observe(current)
+                } else navigation.transition(current)
+            }
+            // Typing, switching apps or other effects may be genuine progress
+            // even if the same screen becomes visible again.
+            else -> {
+                navigation.reset()
+                navigation.observe(current)
+            }
+        }
+        if (navigation.verdict != previousVerdict) navigationSignal = when (navigation.verdict) {
+            NavigationCycleVerdict.REPEATED -> RecoveryEvent.NAVIGATION_CYCLE
+            NavigationCycleVerdict.EXHAUSTED -> RecoveryEvent.NAVIGATION_EXHAUSTED
+            NavigationCycleVerdict.NONE -> null
         }
         if (action.name == "observe" || action.name == "apps") {
             val state: Any = if (action.name == "observe") current ?: stableReadText(outcome.text)
