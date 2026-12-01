@@ -132,6 +132,7 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
     private var verifiedDraftSeq: Long? = null
     private var verifiedDraftField: GoalNode? = null
     private var verifiedDraftPkg: String? = null
+    private val finishEvidence = EvidenceStore()
     private var lastMutation = -1L
     private var nextSeq = 0L
     private var launchName: String? = null
@@ -166,7 +167,7 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
             after.seq > lastMutation && SearchNavigation.inputField(before.nodes)?.let { it.text != query } == true &&
             SearchNavigation.inputField(after.nodes)?.text == query
     }
-    fun mutation(): Long { verifiedEqualsSeq = null; verifiedDraftSeq = null; verifiedClickSeq = null; verifiedClickPkg = null; return sequence().also { lastMutation = it } }
+    fun mutation(): Long { verifiedEqualsSeq = null; verifiedDraftSeq = null; verifiedClickSeq = null; verifiedClickPkg = null; return sequence().also { lastMutation = it; finishEvidence.invalidate(it) } }
     fun telegramComposer(o: GoalObservation): GoalNode? {
         if (!telegramDraftGoal || telegramSendRequested || !TelegramDraft.isTelegram(o.pkg) || o.seq <= lastMutation) return null
         return TelegramDraft.composer(o.nodes)
@@ -294,6 +295,11 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
     }
     fun finish(o: GoalObservation?): String? {
         if (o == null || o.seq <= lastMutation) return null
+        // Only fresh, executor-owned evidence; repeated evaluation of the same immutable
+        // snapshot is allowed, but an older/conflicting snapshot cannot replace it.
+        if (finishEvidence.current() != o && !finishEvidence.record(o)) return null
+        if (PredicateEvaluator.evaluate(finishEvidence.current(), lastMutation, o.pkg,
+                listOf(ScreenCriterion.Foreground)) != PredicateVerdict.SATISFIED) return null
         if (explicitClick) {
             val seq = verifiedClickSeq ?: return null
             return if (o.pkg == verifiedClickPkg && o.seq >= seq)
@@ -313,7 +319,9 @@ internal class GoalState(private val request: String, interpretedSearch: SearchN
             if (!searchScreen(o) || SearchNavigation.state(o.nodes) != SearchNavigation.State.SEARCH) return null
             val query = searchQuery
             if (query != null) {
-                if (SearchNavigation.inputField(o.nodes)?.text != query) return null
+                if (SearchNavigation.inputField(o.nodes) == null ||
+                    PredicateEvaluator.evaluate(finishEvidence.current(), lastMutation, o.pkg,
+                        listOf(ScreenCriterion.NodeText(editable = true, expected = query))) != PredicateVerdict.SATISFIED) return null
                 return "В приложении " + launchName + " подтверждён текст поиска: «" + query + "». Сообщения не отправлял."
             }
             return "В приложении " + launchName + " подтверждено открытие поиска. Сообщения не отправлял."
