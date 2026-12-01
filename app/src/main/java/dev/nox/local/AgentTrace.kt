@@ -49,7 +49,11 @@ internal enum class AgentStop {
     ACCESSIBILITY_DISABLED,
     PRE_DISPATCH_DENIED,
     PRE_CORE_EXIT,
-    PROBE_COMPLETE
+    PROBE_COMPLETE,
+    PROGRAM_PARTIAL,
+    PROGRAM_RECONCILE,
+    PROGRAM_DENIED,
+    PROGRAM_MODEL_ERROR
 }
 
 internal enum class TraceTool {
@@ -81,12 +85,16 @@ internal fun traceNativeTtftMs(seconds: Double?, elapsedMs: Long, warm: Boolean,
     return millis.takeIf { it.isFinite() && it <= elapsedMs.toDouble() }?.toLong()
 }
 
-internal enum class NativeInferenceRole { ROUTER, TACTICAL, VISUAL }
+internal enum class NativeInferenceRole { ROUTER, TACTICAL, VISUAL, PROGRAM }
 internal enum class NativeInferenceOutcome { RETURNED, CANCELLED, TIMEOUT, CALLBACK_ERROR, INTERRUPTED, ERROR }
 
 internal sealed interface AgentTraceEvent {
     data object Start : AgentTraceEvent
     data class Route(val mode: RequestMode, val source: RouteSource) : AgentTraceEvent
+    data class ProgramRoute(val enabled: Boolean) : AgentTraceEvent
+    data class ProgramSegment(val status: dev.nox.program.RunStatus, val fuel: Int,
+        val attempts: Int, val reads: Int, val fault: dev.nox.program.FaultCode?,
+        val rejection: dev.nox.program.DispatchRejection?) : AgentTraceEvent
     data class Stop(val code: AgentStop) : AgentTraceEvent
     data class Batch(val status: LoopStatus, val confirmed: Int, val speculativeHits: Int, val elapsedMs: Long,
         val abort: PreDispatchReason? = null) : AgentTraceEvent
@@ -119,6 +127,10 @@ internal sealed interface AgentTraceEvent {
     fun json(): String = when (this) {
         Start -> """{"ev":"start"}"""
         is Route -> """{"ev":"request_route","mode":"${mode.name}","source":"${source.name}"}"""
+        is ProgramRoute -> """{"ev":"program_route","enabled":$enabled}"""
+        is ProgramSegment -> """{"ev":"program_segment","status":"${status.name}","fuel":$fuel,"attempts":$attempts,"reads":$reads""" +
+            (fault?.let { ",\"fault\":\"${it.name}\"" } ?: "") +
+            (rejection?.let { ",\"rejection\":\"${it.name}\"" } ?: "") + "}"
         is Batch -> """{"ev":"verified_batch","status":"${status.name}","confirmed":${confirmed.coerceAtLeast(0)},"speculativeHits":${speculativeHits.coerceAtLeast(0)},"latencyMs":${elapsedMs.coerceAtLeast(0)}""" +
             (abort?.let { ",\"abort\":\"${it.name}\"" } ?: "") + "}"
         is Stop -> """{"ev":"stop","code":"${code.name}"}"""

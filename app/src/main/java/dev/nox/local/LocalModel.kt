@@ -155,6 +155,13 @@ internal class LocalModel : AutoCloseable {
         }
     }
 
+    /** Independent bounded local generation; compiler, not the model,
+     * validates the resulting program. No cloud or unrestricted code path. */
+    fun synthesizeProgram(prompt: String, cancelled: () -> Boolean,
+        nativeObserver: ((AgentTraceEvent.NativeInference) -> Unit)? = null): String =
+        generate(prompt, null, false, cancelled, {}, maxOutputTokens = 384,
+            nativeObserver = nativeObserver, nativeRole = NativeInferenceRole.PROGRAM)
+
     private fun parseDecision(raw: String): AgentDecision = try {
         AgentProtocol.parse(raw, allowPlan = true)
     } catch (e: Exception) {

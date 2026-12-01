@@ -2147,6 +2147,14 @@ class NoxService : Service() {
                     },
                     cloudRequest = if (preferCloud) text else "", diagnostic = ::recordDiagnostic,
                     journaledProgramPort = !preferCloud)
+                // Pilot: only general local tasks with an independently bound
+                // explicit app. Keep established verified routes unchanged.
+                val programApp = if (!preferCloud && !deterministic && inferredSearch == null &&
+                    !goal.supported && !goal.requiresNoModel && !goal.arithmetic &&
+                    image == null && document == null && resumedActionId == null && !stop())
+                    tools.discoverProgramApp(text) else null
+                if (!preferCloud && !deterministic && inferredSearch == null)
+                    recordDiagnostic(AgentTraceEvent.ProgramRoute(programApp != null))
                 val inspected = mutableSetOf<Any>()
                 val plannerVision = config?.takeIf { it.vision } ?: availableVisionModel()
                 fun eligibleFrame(): Any? {
@@ -2277,6 +2285,37 @@ class NoxService : Service() {
                     } finally {
                         runCatching { auxiliaryVision?.close() }
                     }
+                } else if (programApp != null) {
+                    // Do not fall back to one-step execution after any program
+                    // starts. The single port retains all unknown/denial state.
+                    val deadline = SystemClock.elapsedRealtime() + 180_000L
+                    val programStop = { stop() || SystemClock.elapsedRealtime() >= deadline }
+                    val world = tools.programWorld(programApp) { tool -> activeTool = tool }
+                    val result = dev.nox.program.ProgramSynthesis(text, programApp, world,
+                        synthesize = { input ->
+                            if (pendingMutation || programStop())
+                                throw AgentDenied("Предыдущее действие не подтверждено или задача остановлена.")
+                            main.post {
+                                if (!destroyed && generating && !generationCancelled) {
+                                    agentStep = "Создаю программу · " + input.call
+                                    status = agentStep
+                                    publish()
+                                }
+                            }
+                            model.synthesizeProgram(ProgramPrompt.build(input), programStop, ::recordDiagnostic)
+                        }, cancelled = programStop, onSegment = { segment ->
+                            recordDiagnostic(AgentTraceEvent.ProgramSegment(segment.status, segment.fuelUsed,
+                                segment.attempts.size, segment.evidence.size, segment.fault?.code,
+                                segment.fault?.rejection))
+                        }).run()
+                    recordDiagnostic(AgentTraceEvent.Stop(when (result.end) {
+                        dev.nox.program.SynthesisEnd.RECONCILE -> AgentStop.PROGRAM_RECONCILE
+                        dev.nox.program.SynthesisEnd.DENIED -> AgentStop.PROGRAM_DENIED
+                        dev.nox.program.SynthesisEnd.CANCELLED -> AgentStop.CANCELLED
+                        dev.nox.program.SynthesisEnd.MODEL_ERROR -> AgentStop.PROGRAM_MODEL_ERROR
+                        else -> AgentStop.PROGRAM_PARTIAL
+                    }))
+                    ProgramPrompt.report(result)
                 } else model.withAgentPlanner(stop, shortDecisions = goal.arithmetic,
                     canInspect = { eligibleFrame() != null },
                     visualPlan = if (config?.vision == true) null else { step, file ->

@@ -90,6 +90,7 @@ internal class AndroidAgentTools(
     private var expectedLaunch: String? = null
     // A single serial, journal-backed port per task. Never recreate it after UNKNOWN.
     private var programPortActive = false
+    private var programPackage: String? = null
     private val grantPrefs = context.getSharedPreferences("nox_agent_grants", Context.MODE_PRIVATE)
     private val permissions = AgentPermissionPolicy(
         saved = { pkg -> grantPrefs.getString(pkg, null)?.let { runCatching { AppGrant.valueOf(it) }.getOrNull() } },
@@ -273,7 +274,8 @@ internal class AndroidAgentTools(
     }
     private fun permitted(pkg: String): Boolean {
         // Never operate on own UI, system permissions, lock screens, installers or settings.
-        return pkg.isNotBlank() && pkg != context.packageName &&
+        return (programPackage == null || programPackage == pkg) &&
+            pkg.isNotBlank() && pkg != context.packageName &&
             pkg != "dev.nox.local" && pkg != "dev.nox.local.dev" &&
             pkg != "android" && pkg != "com.android.systemui" &&
             pkg != "com.android.settings" && pkg != "com.google.android.permissioncontroller" &&
@@ -397,9 +399,19 @@ internal class AndroidAgentTools(
      * Opaque task-local keys include exact prior identity and path, never a transient
      * screen index. Refuse truncated/password-containing projections rather than
      * claiming a unique target in an incomplete observation. */
-    fun programWorld(): World {
-        check(journaledProgramPort && !programPortActive) { "Program execution requires a fresh journal-backed port" }
+    fun discoverProgramApp(request: String): String? {
+        check(!programPortActive && journaledProgramPort)
+        val result = execute(AgentDecision.Tool("apps", ""))
+        runCatching { diagnostic(AgentTraceEvent.result("apps", result, true)) }
+        return if (result is ToolOutcome.Ok) ProgramAppBinding.select(request, apps) else null
+    }
+
+    fun programWorld(pkg: String, onTool: (String) -> Unit = {}): World {
+        check(journaledProgramPort && !programPortActive && discoveredApp(pkg)) {
+            "Program execution requires a fresh journal-backed port and discovered app"
+        }
         programPortActive = true
+        programPackage = pkg
         snapshot = null
         val salt = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
         fun projection(): ProgramFrame? {
@@ -425,7 +437,14 @@ internal class AndroidAgentTools(
         }
         // All dispatches still go through execute(), including its existing
         // live screen/identity guard, confirmation and durable mutation callbacks.
-        return ProgramExecutorWorld(::execute, ::projection, ::discoveredApp)
+        return ProgramExecutorWorld({ action ->
+            onTool(action.name)
+            try {
+                execute(action).also { result ->
+                    runCatching { diagnostic(AgentTraceEvent.result(action.name, result, true)) }
+                }
+            } finally { onTool("") }
+        }, ::projection, ::discoveredApp)
     }
 
     private fun sameProgramContext(before: Screen, after: Screen): Boolean =

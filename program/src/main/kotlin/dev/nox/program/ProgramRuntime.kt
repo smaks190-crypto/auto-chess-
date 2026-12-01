@@ -13,7 +13,8 @@ class ProgramRuntime(private val program: CompiledProgram, private val world: Wo
     }
 
     private class Halt(val status: RunStatus, val fault: ProgramFault? = null,
-        val question: String? = null, val ids: List<Int> = emptyList()) : RuntimeException()
+        val question: String? = null, val ids: List<Int> = emptyList(),
+        val finishRequested: Boolean = false) : RuntimeException()
 
     private val vars = linkedMapOf<String, Value>()
     private val evidence = mutableListOf<ReadEvidence>()
@@ -35,7 +36,7 @@ class ProgramRuntime(private val program: CompiledProgram, private val world: Wo
             Halt(RunStatus.SEGMENT_COMPLETE)
         } catch (h: Halt) { h }
         return RunResult(end.status, end.fault, end.question, evidence.toList(),
-            end.ids.toList(), attempts.toList(), used, latest?.let { it.copy(nodes = it.nodes.toList()) })
+            end.ids.toList(), attempts.toList(), used, latest?.let { it.copy(nodes = it.nodes.toList()) }, end.finishRequested)
     }
 
     private fun halt(id: Int, code: FaultCode, status: RunStatus = RunStatus.REJECTED,
@@ -173,7 +174,8 @@ class ProgramRuntime(private val program: CompiledProgram, private val world: Wo
                         throw Halt(RunStatus.NEEDS_SYNTHESIS, question = op.question)
                     }
                     is Op.Finish -> throw Halt(RunStatus.SEGMENT_COMPLETE,
-                        ids = op.evidence.map { (vars.getValue(it) as Value.Observed).evidence.id }.distinct())
+                        ids = op.evidence.map { (vars.getValue(it) as Value.Observed).evidence.id }.distinct(),
+                        finishRequested = true)
                 }
             }
         } finally {

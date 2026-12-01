@@ -76,7 +76,7 @@ sealed interface WorldAction {
     data class Scroll(val target: BoundTarget, val direction: Direction) : WorldAction { override val capability = Capability.SCROLL }
 }
 
-enum class DispatchRejection { PERMISSION, CONSTRAINT, TARGET_CHANGED, UNAVAILABLE, OTHER }
+enum class DispatchRejection { PERMISSION, CONSTRAINT, TARGET_CHANGED, UNAVAILABLE, REPLAY_BLOCKED, OTHER }
 sealed interface DispatchOutcome {
     /** Port reports an observed effect, not proof of the complete original goal. */
     data object ObservedEffect : DispatchOutcome
@@ -107,5 +107,6 @@ data class ReadEvidence(val id: Int, val statement: Int, val snapshotVersion: Lo
 data class RunResult(
     val status: RunStatus, val fault: ProgramFault?, val question: String?,
     val evidence: List<ReadEvidence>, val reportedEvidenceIds: List<Int>,
-    val attempts: List<Attempt>, val fuelUsed: Int, val latestSnapshot: Snapshot?
+    val attempts: List<Attempt>, val fuelUsed: Int, val latestSnapshot: Snapshot?,
+    val finishRequested: Boolean = false
 )

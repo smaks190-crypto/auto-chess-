@@ -1,0 +1,27 @@
+package dev.nox.local
+
+import dev.nox.program.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class ProgramPromptTest {
+    @Test fun promptUsesTypedFeedbackAndObservedRolesRatherThanScripts() {
+        val input = SynthesisInput("Read a record", "fixture", 2, 100,
+            Snapshot(1, "fixture/window", listOf(WorldNode("private-key", "button", "Open", clickable = true))),
+            SynthesisFeedback(SynthesisFeedbackCode.FAULT, fault = ProgramFault(4, FaultCode.ABSENT)),
+            emptyList(), emptyList())
+        val prompt = ProgramPrompt.build(input)
+        assertTrue(prompt.contains("ABSENT"))
+        assertTrue(prompt.contains("\"button\" \"Open\" click"))
+        assertFalse(prompt.contains("private-key"))
+    }
+    @Test fun reportNeverConvertsModelFinishIntoVerifiedSuccess() {
+        val r = SynthesisResult(SynthesisEnd.FINISH_REQUESTED, 2, 2, 20,
+            listOf(ReadEvidence(1, 2, 3, "fixture/window", "key", "94")), emptyList(),
+            SynthesisFeedback(SynthesisFeedbackCode.EXHAUSTED_SEGMENT))
+        val report = ProgramPrompt.report(r)
+        assertTrue(report.contains("независимо не подтверждено"))
+        assertTrue(report.contains("94"))
+        assertFalse(report.contains("fixture/window"))
+    }
+}
