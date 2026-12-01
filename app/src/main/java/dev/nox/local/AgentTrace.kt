@@ -65,6 +65,8 @@ internal enum class TraceOutcome {
     FORBIDDEN_BEFORE_DISPATCH, DENIAL_PHASE_UNKNOWN, READ_ERROR
 }
 
+internal enum class RecoveryEvent { READ_STAGNATION, BLOCKED_PREVIOUS_LAUNCH }
+
 internal enum class ApprovalPromptKind { APP_ACCESS, NODE_ACTION, MEDIA_VOLUME }
 
 internal enum class PlannerCallOutcome { RETURNED, FORMAT_REJECTED, DENIED, UNAVAILABLE, ERROR }
@@ -88,6 +90,7 @@ internal sealed interface AgentTraceEvent {
         val abort: PreDispatchReason? = null) : AgentTraceEvent
     data class Result(val tool: TraceTool, val outcome: TraceOutcome, val reason: RejectionReason? = null) : AgentTraceEvent
     data class ApprovalPrompt(val kind: ApprovalPromptKind) : AgentTraceEvent
+    data class Recovery(val code: RecoveryEvent) : AgentTraceEvent
     /** Evidence only: no node identifiers, coordinates, state strings or hashes. */
     data class GeometryMismatch(val delta: StabilityDelta, val evidence: WindowShiftEvidence,
         val revalidated: Boolean, val beforeGeometry: GeometryReadCode = GeometryReadCode.NOT_REQUESTED,
@@ -120,6 +123,7 @@ internal sealed interface AgentTraceEvent {
         is ScreenProbe -> """{"ev":"screen_probe","end":"${report.end.name}","complete":${report.complete},"samples":[""" +
             report.samples.take(20).joinToString(",") { """{"elapsedMs":${it.elapsedMs},"readMs":${it.readMs},"nodeCount":${it.nodeCount},"geometry":"${it.geometry.name}","change":"${it.change.name}","baselineChange":"${it.baselineChange.name}","boundsChanges":${it.boundsChanges},"contentChanges":${it.contentChanges},"rootCompared":${it.rootCompared},"rootChanged":${it.rootChanged},"geometryChangeMask":${it.geometryChangeMask},"rigidTranslation":${it.rigidTranslation},"windowExplained":${it.windowExplained}}""" } + "]}"
         is ApprovalPrompt -> """{"ev":"approval_prompt","kind":"${kind.name}"}"""
+        is Recovery -> """{"ev":"recovery","code":"${code.name}"}"""
         is Result -> """{"ev":"outcome","tool":"${tool.name}","outcome":"${outcome.name}"""" +
             (reason?.let { ",\"reason\":\"${it.name}\"" } ?: "") + "}"
         is PlannerCall -> """{"ev":"inference","modelRole":"TACTICAL","latencyMs":${elapsedMs.coerceAtLeast(0)},"outcome":"${outcome.name}","ttftMs":null,"inputTokens":null,"outputTokens":null}"""
