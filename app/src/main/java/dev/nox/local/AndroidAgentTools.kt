@@ -1005,13 +1005,22 @@ internal class AndroidAgentTools(
             return
         }
         runCatching { diagnostic(AgentTraceEvent.ApprovalPrompt(ApprovalPromptKind.APP_ACCESS)) }
-        val choice = choose("Управление «" + appLabel(pkg) + "»\n" + pkg +
-            "\nРазрешает открытие, чтение экрана и проверенные безопасные действия без повторных вопросов. Неизвестные и критические действия требуют отдельного подтверждения.",
+        val programScope = programPortActive && programPackage == pkg
+        val scopeDescription = if (programScope)
+            "\nРазрешает открытие, чтение и распознанную навигацию в этой задаче без повторных вопросов. Критические и нераспознанные действия подтверждаются отдельно. Интерфейс стороннего приложения не гарантирует обратимость нажатий."
+            else "\nРазрешает открытие, чтение экрана и проверенные безопасные действия без повторных вопросов. Неизвестные и критические действия требуют отдельного подтверждения."
+        val choice = choose("Управление «" + appLabel(pkg) + "»\n" + pkg + scopeDescription,
             listOf("Разрешать всегда", "Разрешить на эту задачу", "Запретить всегда", "Отмена"))
         checkActive()
         when (choice) {
-            0 -> permissions.apply(pkg, AppGrant.ALWAYS)
-            1 -> permissions.apply(pkg, AppGrant.ONCE)
+            0 -> {
+                permissions.apply(pkg, AppGrant.ALWAYS)
+                if (programScope) permissions.allowNavigationForTask(pkg)
+            }
+            1 -> {
+                permissions.apply(pkg, AppGrant.ONCE)
+                if (programScope) permissions.allowNavigationForTask(pkg)
+            }
             2 -> { permissions.apply(pkg, AppGrant.NEVER); throw AgentPreDispatchDenied("Управление приложением запрещено.") }
             else -> throw AgentPreDispatchDenied()
         }
@@ -1126,6 +1135,12 @@ internal class AndroidAgentTools(
         val safe = safeSearch || (calculatorKey && goal.arithmetic)
         val requiresConfirmation = AgentPermissionPolicy.requiresNodeConfirmation(
             action.name, calculatorKey, exactSearch, exactDraft)
+        val navigationCandidate = if (requiresConfirmation && action.name == "click" &&
+            programPortActive && programPackage == before.pkg && !cloudSearchTyping &&
+            !goal.supported)
+            TaskNavigationPolicy.candidate(before.targetContext, before.completeProjection, target.path)
+            else null
+        val navigationGranted = navigationCandidate != null && permissions.navigationAllowed(before.pkg)
         if (calcPlan == null && safe) {
             val sequence = goal.approvedSequence(beforeGoal)
             if (sequence != null && sequence.firstOrNull() == target.resource) {
@@ -1146,8 +1161,23 @@ internal class AndroidAgentTools(
             actionGate.before(narration)
         } else {
             // The model cannot decide that an unknown action is safe.
-            actionGate.before(narration, requiresConfirmation = requiresConfirmation) {
-                confirmed(appLabel(before.pkg) + " · " + before.pkg + "\n" + actionText)
+            // A previously saved ordinary app grant is not automatically
+            // converted into the new task-local navigation authorization.
+            actionGate.before(narration, requiresConfirmation = requiresConfirmation && !navigationGranted) {
+                val label = appLabel(before.pkg) + " · " + before.pkg + "\n" + actionText
+                if (navigationCandidate != null) {
+                    runCatching { diagnostic(AgentTraceEvent.ApprovalPrompt(ApprovalPromptKind.TASK_NAVIGATION)) }
+                    when (choose(label + "\nРазрешить распознанную навигацию до конца этой задачи? Критические и неизвестные действия отдельно. Стороннее приложение может иметь непредвиденные эффекты.",
+                        listOf("Навигация на эту задачу", "Только это действие", "Отмена"))) {
+                        0 -> permissions.allowNavigationForTask(before.pkg)
+                        1 -> Unit
+                        else -> throw AgentPreDispatchDenied()
+                    }
+                    checkActive()
+                } else confirmed(label)
+            }
+            if (navigationGranted) runCatching {
+                diagnostic(AgentTraceEvent.NavigationAuthorized(navigationCandidate!!))
             }
         }
         snapshot = null
@@ -1161,6 +1191,11 @@ internal class AndroidAgentTools(
                 ui {
                 require(permissions.allowed(before.pkg)) { "Разрешение отозвано" }
                 val current = readScreen(verifyVisualPrivacy = recovered)
+                // Recheck the task capability and the same conservative
+                // classification against the live screen before skipping approval.
+                if (navigationGranted && (!permissions.navigationAllowed(before.pkg) ||
+                    TaskNavigationPolicy.candidate(current.targetContext, current.completeProjection, target.path) != navigationCandidate))
+                    throw NodeChanged("TARGET_CONTEXT")
                 // Unknown-effect click/type retains strict screen AND ancestor
                 // context equality, even if a model proposes a plausible label.
                 if (programPortActive && !sameProgramContext(expected, current))

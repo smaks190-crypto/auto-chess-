@@ -8,13 +8,24 @@ internal class AgentPermissionPolicy(
     private val persist: (String, AppGrant) -> Unit
 ) {
     private val once = mutableSetOf<String>()
+    private val navigation = mutableSetOf<String>()
+
+    fun allowNavigationForTask(pkg: String) {
+        if (allowed(pkg)) navigation.add(pkg)
+    }
+
+    fun navigationAllowed(pkg: String): Boolean = allowed(pkg) && pkg in navigation
     fun blocked(pkg: String) = saved(pkg) == AppGrant.NEVER
     fun allowed(pkg: String): Boolean = !blocked(pkg) &&
         (saved(pkg) == AppGrant.ALWAYS || pkg in once)
     fun apply(pkg: String, grant: AppGrant) {
         when (grant) {
             AppGrant.ONCE -> if (!blocked(pkg)) once.add(pkg) else Unit
-            AppGrant.ALWAYS, AppGrant.NEVER -> { once.remove(pkg); persist(pkg, grant) }
+            AppGrant.ALWAYS, AppGrant.NEVER -> {
+                once.remove(pkg)
+                navigation.remove(pkg)
+                persist(pkg, grant)
+            }
         }
     }
 

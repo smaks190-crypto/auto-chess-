@@ -73,7 +73,7 @@ internal enum class TraceOutcome {
 
 internal enum class RecoveryEvent { READ_STAGNATION, BLOCKED_PREVIOUS_LAUNCH, NAVIGATION_CYCLE, NAVIGATION_EXHAUSTED }
 
-internal enum class ApprovalPromptKind { APP_ACCESS, NODE_ACTION, MEDIA_VOLUME }
+internal enum class ApprovalPromptKind { APP_ACCESS, NODE_ACTION, MEDIA_VOLUME, TASK_NAVIGATION }
 
 internal enum class PlannerCallOutcome { RETURNED, FORMAT_REJECTED, DENIED, UNAVAILABLE, ERROR }
 
@@ -103,6 +103,7 @@ internal sealed interface AgentTraceEvent {
         val abort: PreDispatchReason? = null) : AgentTraceEvent
     data class Result(val tool: TraceTool, val outcome: TraceOutcome, val reason: RejectionReason? = null) : AgentTraceEvent
     data class ApprovalPrompt(val kind: ApprovalPromptKind) : AgentTraceEvent
+    data class NavigationAuthorized(val candidate: NavigationCandidate) : AgentTraceEvent
     data class PreDispatchBlocked(val tool: TraceTool, val code: PreDispatchReason) : AgentTraceEvent
     data class Recovery(val code: RecoveryEvent) : AgentTraceEvent
     /** Evidence only: no node identifiers, coordinates, state strings or hashes. */
@@ -148,6 +149,7 @@ internal sealed interface AgentTraceEvent {
         is ScreenProbe -> """{"ev":"screen_probe","end":"${report.end.name}","complete":${report.complete},"samples":[""" +
             report.samples.take(20).joinToString(",") { """{"elapsedMs":${it.elapsedMs},"readMs":${it.readMs},"nodeCount":${it.nodeCount},"geometry":"${it.geometry.name}","change":"${it.change.name}","baselineChange":"${it.baselineChange.name}","boundsChanges":${it.boundsChanges},"contentChanges":${it.contentChanges},"rootCompared":${it.rootCompared},"rootChanged":${it.rootChanged},"geometryChangeMask":${it.geometryChangeMask},"rigidTranslation":${it.rigidTranslation},"windowExplained":${it.windowExplained}}""" } + "]}"
         is ApprovalPrompt -> """{"ev":"approval_prompt","kind":"${kind.name}"}"""
+        is NavigationAuthorized -> """{"ev":"navigation_authorized","candidate":"${candidate.name}"}"""
         is PreDispatchBlocked -> """{"ev":"pre_dispatch_blocked","tool":"${tool.name}","code":"${code.name}"}"""
         is Recovery -> """{"ev":"recovery","code":"${code.name}"}"""
         is Result -> """{"ev":"outcome","tool":"${tool.name}","outcome":"${outcome.name}"""" +

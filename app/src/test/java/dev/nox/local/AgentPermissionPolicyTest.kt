@@ -18,6 +18,23 @@ class AgentPermissionPolicyTest {
         assertFalse(first.allowed("telegram"))
         assertTrue(session().blocked("telegram"))
     }
+    @Test fun navigationScopeIsExplicitTaskLocalAndRevokedByAppDeny() {
+        val saved = mutableMapOf("a" to AppGrant.ALWAYS)
+        fun session() = AgentPermissionPolicy({ saved[it] }, { pkg, grant -> saved[pkg] = grant })
+        val first = session()
+        assertTrue(first.allowed("a"))
+        assertFalse(first.navigationAllowed("a"))
+        first.allowNavigationForTask("a")
+        first.allowNavigationForTask("b")
+        assertTrue(first.navigationAllowed("a"))
+        assertFalse(first.navigationAllowed("b"))
+        assertFalse(session().navigationAllowed("a"))
+        first.apply("a", AppGrant.NEVER)
+        assertFalse(first.navigationAllowed("a"))
+        first.apply("a", AppGrant.ALWAYS)
+        assertFalse(first.navigationAllowed("a"))
+    }
+
     @Test fun persistentDenyCannotBeOverriddenByTaskGrant() {
         val saved = mutableMapOf("calculator" to AppGrant.NEVER)
         val policy = AgentPermissionPolicy({ saved[it] }, { pkg, grant -> saved[pkg] = grant })

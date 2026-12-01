@@ -64,6 +64,11 @@ class AgentTraceTest {
         assertEquals("""{"ev":"pre_dispatch_blocked","tool":"CLICK","code":"STOP_SURFACE_MISSING"}""", event.json())
     }
 
+    @Test fun navigationTraceContainsOnlyClosedCandidateCode() {
+        assertEquals("""{"ev":"navigation_authorized","candidate":"INDEXED_ENTRY"}""",
+            AgentTraceEvent.NavigationAuthorized(NavigationCandidate.INDEXED_ENTRY).json())
+    }
+
     @Test fun typedAndLegacyReadAreDistinguished() {
         assertEquals(TraceOutcome.READ_COMPLETED, AgentTraceEvent.result("apps", ToolOutcome.Ok("x"), true).outcome)
         assertEquals(TraceOutcome.LEGACY_OK, AgentTraceEvent.result("apps", ToolOutcome.Ok("x"), false).outcome)
