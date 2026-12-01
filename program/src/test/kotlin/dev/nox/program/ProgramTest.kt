@@ -64,6 +64,34 @@ class ProgramTest {
         assertEquals(setOf(Capability.LAUNCH, Capability.OBSERVE, Capability.TAP), p.requiredCapabilities)
     }
 
+    @Test fun readWithoutDestinationRecordsFreshEvidenceAndDoesNotMutate() {
+        val w = FakeWorld(listOf(node("record", "text", "actual value")))
+        val p = compile("""(program 1 (find h "text" "actual value") (read h) (finish))""")
+        val result = ProgramRuntime(p, w).execute()
+        assertTrue(result.finishRequested)
+        assertEquals(RunStatus.SEGMENT_COMPLETE, result.status)
+        assertEquals("actual value", result.evidence.single().text)
+        assertEquals(2L, result.evidence.single().snapshotVersion)
+        assertTrue(result.reportedEvidenceIds.isEmpty())
+        assertTrue(w.actions.isEmpty())
+        assertEquals(setOf(Capability.OBSERVE), p.requiredCapabilities)
+    }
+
+    @Test fun shortReadRequiresTypedHandleFreshIdentityAndObservationCapability() {
+        reject("(program 1 (read missing))", CompileCode.TYPE)
+        reject("""(program 1 (let h "literal") (read h))""", CompileCode.TYPE)
+        reject("""(program 1 (find h "text") (read h) (finish @h))""", CompileCode.TYPE)
+        reject("""(program 1 (find h "text") (read h v extra))""", CompileCode.SYNTAX)
+        reject("""(program 1 (find h "text") (read h))""", CompileCode.CAPABILITY, contract(emptySet()))
+        val w = FakeWorld(listOf(node("record", "text", "first")))
+        w.onRead = { count -> if (count == 2) w.nodes = listOf(node("other", "text", "different")) }
+        val result = ProgramRuntime(compile("""(program 1 (find h "text") (read h) (finish))"""), w).execute()
+        assertEquals(FaultCode.TARGET_CHANGED, result.fault!!.code)
+        assertTrue(result.evidence.isEmpty())
+        assertFalse(result.finishRequested)
+        assertTrue(w.actions.isEmpty())
+    }
+
     @Test fun boundedSearchFixtureUsesObservedPredicateAndFreshReads() {
         val w = FakeWorld(listOf(node("search", "input", "", editable = true),
             node("list", "list", "", scroll = true), node("record", "text", "page 1")))

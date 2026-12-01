@@ -214,6 +214,18 @@ class ProgramSynthesisTest {
         assertEquals("actual record", result.evidence.single().text)
     }
 
+    @Test fun destinationFreeReadCanFinishLaterSegmentWithActualEvidence() {
+        val w = Fixture()
+        val result = ProgramSynthesis("Find record in fixture", "fixture", w, { input ->
+            if (input.call == 1) """(program 1 (find b "button" "Open") (tap b))"""
+            else """(program 1 (find h "text" "actual record") (read h) (finish))"""
+        }).run()
+        assertEquals(SynthesisEnd.FINISH_REQUESTED, result.end)
+        assertEquals(2, result.segments)
+        assertEquals("actual record", result.evidence.single().text)
+        assertEquals(1, w.actions.count { it is WorldAction.Tap })
+    }
+
     @Test fun naturalSegmentEndObservesNewScreenAndContinuesWithoutReplay() {
         val w = Fixture()
         val inputs = mutableListOf<SynthesisInput>()

@@ -38,6 +38,14 @@ class ProgramPromptTest {
         assertTrue(prompt.contains("НЕ запятыми"))
         assertFalse(prompt.contains("[\"text\"]"))
     }
+    @Test fun promptOffersDestinationFreeReadAsSimpleEvidencePath() {
+        val input = SynthesisInput("Read record", "fixture", 1, 200,
+            Snapshot(1, "fixture/window", emptyList()),
+            SynthesisFeedback(SynthesisFeedbackCode.INITIAL), emptyList(), emptyList())
+        val prompt = ProgramPrompt.build(input)
+        assertTrue(prompt.contains("(read h) или (read h v)"))
+        assertTrue(prompt.contains("(read n) (finish)"))
+    }
     @Test fun naturalEndAndAbsentFeedbackExplainHowToContinue() {
         val input = SynthesisInput("Read record", "fixture", 2, 200,
             Snapshot(1, "fixture/window", emptyList()),

@@ -196,8 +196,8 @@ object ProgramCompiler {
                         Op.Find(bind(a[1], ValueType.HANDLE, types), role, text)
                     }
                     "read" -> {
-                        arity(3); need(Capability.OBSERVE)
-                        Op.Read(handle(a[1], types), bind(a[2], ValueType.OBSERVED_TEXT, types))
+                        arity(2, 3); need(Capability.OBSERVE)
+                        Op.Read(handle(a[1], types), a.getOrNull(2)?.let { bind(it, ValueType.OBSERVED_TEXT, types) })
                     }
                     "let" -> {
                         arity(3)

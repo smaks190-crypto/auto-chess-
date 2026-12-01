@@ -131,7 +131,9 @@ class ProgramRuntime(private val program: CompiledProgram, private val world: Wo
                         val bound = target(op.handle, id)
                         val e = ReadEvidence(evidence.size + 1, id, bound.version, bound.scope, bound.node.key, bound.node.text)
                         evidence.add(e)
-                        vars[op.name] = Value.Observed(e)
+                        // A read without a destination still produces evidence.
+                        // It creates no implicit variable or mutation capability.
+                        op.name?.let { vars[it] = Value.Observed(e) }
                     }
                     is Op.Let -> vars[op.name] = Value.Text(text(op.value))
                     is Op.Tap -> {

@@ -30,7 +30,7 @@ internal sealed interface Op {
     data class Launch(val app: Expr.Ref) : Op
     data object Observe : Op
     data class Find(val name: String, val role: String, val text: Expr?) : Op
-    data class Read(val handle: String, val name: String) : Op
+    data class Read(val handle: String, val name: String?) : Op
     data class Let(val name: String, val value: Expr) : Op
     data class Tap(val handle: String) : Op
     data class Type(val handle: String, val value: Expr) : Op
@@ -81,7 +81,7 @@ enum class SyntaxIssue(val guidance: String) {
 enum class SyntaxOperator(val form: String) {
     LAUNCH("(launch @app)"), OBSERVE("(observe)"),
     FIND("(find h \"role\") or (find h \"role\" \"label\")"),
-    READ("(read h v)"), LET("(let v \"text\")"), TAP("(tap h)"),
+    READ("(read h) or (read h v)"), LET("(let v \"text\")"), TAP("(tap h)"),
     TYPE("(type h \"text\")"), SCROLL("(scroll h down) or (scroll h up)"),
     ASSERT("(assert (eq @v \"text\"))"),
     IF("(if (eq @v \"text\") (block ...) (block ...)) or omit the second block"),
