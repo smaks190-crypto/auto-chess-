@@ -12,6 +12,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -99,7 +100,7 @@ internal class AgentApprovalPanel private constructor(
                 clipToOutline = true
                 isFillViewport = false
                 isVerticalScrollBarEnabled = true
-                addView(content, ScrollView.LayoutParams(-1, -2))
+                addView(content, FrameLayout.LayoutParams(-1, -2))
                 accessibilityPaneTitle = "Подтверждение Нокс"
             }
             val sheet = AgentApprovalPanel(wm, root)
