@@ -63,7 +63,9 @@ internal object ProgramPrompt {
             }
         }
         val f = result.feedback
-        if (f.fault != null) appendLine("Причина: " + f.fault.code.name + (f.fault.rejection?.let { " / " + it.name } ?: ""))
-        else if (f.compileCode != null) appendLine("Причина: " + f.compileCode.name)
+        val fault = f.fault
+        val compileCode = f.compileCode
+        if (fault != null) appendLine("Причина: " + fault.code.name + (fault.rejection?.let { " / " + it.name } ?: ""))
+        else if (compileCode != null) appendLine("Причина: " + compileCode.name)
     }.trim()
 }

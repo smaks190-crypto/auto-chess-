@@ -15,6 +15,14 @@ class ProgramPromptTest {
         assertTrue(prompt.contains("\"button\" \"Open\" click"))
         assertFalse(prompt.contains("private-key"))
     }
+    @Test fun reportDistinguishesCompileFailureAndPredispatchFault() {
+        val base = SynthesisResult(SynthesisEnd.PARTIAL, 2, 1, 4, emptyList(), emptyList(),
+            SynthesisFeedback(SynthesisFeedbackCode.COMPILE_ERROR, compileCode = CompileCode.TYPE))
+        assertTrue(ProgramPrompt.report(base).contains("Причина: TYPE"))
+        val fault = base.copy(feedback = SynthesisFeedback(SynthesisFeedbackCode.FAULT,
+            fault = ProgramFault(3, FaultCode.DISPATCH_REJECTED, DispatchRejection.TARGET_CHANGED)))
+        assertTrue(ProgramPrompt.report(fault).contains("DISPATCH_REJECTED / TARGET_CHANGED"))
+    }
     @Test fun reportNeverConvertsModelFinishIntoVerifiedSuccess() {
         val r = SynthesisResult(SynthesisEnd.FINISH_REQUESTED, 2, 2, 20,
             listOf(ReadEvidence(1, 2, 3, "fixture/window", "key", "94")), emptyList(),
