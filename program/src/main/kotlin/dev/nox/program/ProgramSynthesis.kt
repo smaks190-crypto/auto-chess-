@@ -192,6 +192,12 @@ class ProgramSynthesis(private val request: String, private val app: String, pri
                     // another mutation. Only typed pre-action faults may repair.
                     if (!launched || r.fault?.code in setOf(FaultCode.OBSERVATION_FAILED, FaultCode.OBSERVATION_INVALID))
                         return result(SynthesisEnd.PARTIAL, feedback)
+                    // A confirmed effect is a new execution epoch even if a
+                    // later statement in this same segment fails. Do not spend
+                    // the new state's repair allowance on pre-effect errors.
+                    // Denial, uncertainty, invalid observation, cancellation,
+                    // global call/fuel limits and replay gates remain terminal.
+                    if (r.attempts.any { it.state == AttemptState.OBSERVED_EFFECT }) repairs = 0
                     if (++repairs >= 3) return result(SynthesisEnd.PARTIAL, feedback)
                     if (latest == null) {
                         if (fuel >= fuelLimit) return result(SynthesisEnd.PARTIAL, feedback)

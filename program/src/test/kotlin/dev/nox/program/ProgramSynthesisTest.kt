@@ -261,6 +261,49 @@ class ProgramSynthesisTest {
         assertEquals("actual record", result.evidence.single().text)
     }
 
+    @Test fun confirmedActionResetsRepairStreakEvenWhenLaterStatementFails() {
+        val w = Fixture()
+        val reports = mutableListOf<ProgramCompileReport>()
+        val result = ProgramSynthesis("Find record in fixture", "fixture", w, { input ->
+            when (input.call) {
+                1 -> "(program 1 (find b))"
+                2 -> """(program 1 (find b "button" "Open") (tap b) (find x "text" "guessed label"))"""
+                3 -> {
+                    assertEquals(FaultCode.ABSENT, input.feedback.fault!!.code)
+                    assertEquals("actual record", input.snapshot!!.nodes.single().text)
+                    "I found a record"
+                }
+                4 -> {
+                    assertEquals(ProgramSourceFormat.OTHER, input.feedback.sourceFormat)
+                    assertEquals("actual record", input.snapshot!!.nodes.single().text)
+                    src("""(program 1 (find n "text" "actual record") (read n v) (finish @v))""")
+                }
+                else -> error("unexpected inference")
+            }
+        }, onCompile = { reports.add(it) }).run()
+        assertEquals(SynthesisEnd.FINISH_REQUESTED, result.end)
+        assertEquals(4, result.calls)
+        assertEquals(listOf(ProgramCompileStatus.REJECTED, ProgramCompileStatus.ACCEPTED,
+            ProgramCompileStatus.REJECTED, ProgramCompileStatus.ACCEPTED), reports.map { it.status })
+        assertEquals("actual record", result.evidence.single().text)
+        assertEquals(1, w.actions.count { it is WorldAction.Tap })
+    }
+
+    @Test fun repairFailuresWithoutConfirmedProgressStillStopAtThree() {
+        val w = Fixture()
+        val result = ProgramSynthesis("Find record in fixture", "fixture", w, { input ->
+            when (input.call) {
+                1 -> "(program 1 (find b))"
+                2 -> """(program 1 (find b "button" "Absent") (tap b))"""
+                else -> "I found nothing"
+            }
+        }).run()
+        assertEquals(SynthesisEnd.PARTIAL, result.end)
+        assertEquals(3, result.calls)
+        assertEquals(1, w.actions.size) // host launch only
+        assertTrue(result.evidence.isEmpty())
+    }
+
     @Test fun implicitYieldNeverRetriesUncertainOrDeniedAction() {
         for ((outcome, end) in listOf(
             DispatchOutcome.Unknown to SynthesisEnd.RECONCILE,
