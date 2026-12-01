@@ -16,7 +16,7 @@ class RequestRouterTest {
         noClassifier("Открой Telegram и напиши Сане привет", RequestMode.AGENT)
         noClassifier("Прочитай экран", RequestMode.AGENT)
         noClassifier("Найди видеокарту на Авито и сравни два объявления", RequestMode.AGENT)
-        noClassifier("Объясни, как искать видеокарту на Авито", RequestMode.CHAT)
+        assertEquals(RequestMode.CHAT, RequestRouter.route("Объясни, как искать видеокарту на Авито", false) { "CHAT" })
     }
     @Test fun imageRequestsDoNotUseAgent() {
         noClassifier("Открой Telegram", RequestMode.CHAT, true)
@@ -26,13 +26,14 @@ class RequestRouterTest {
         assertEquals(RequestMode.CHAT, RequestRouter.route("Как открыть Telegram?", false) { "CHAT" })
         assertEquals(RequestMode.CHAT, RequestRouter.route("Напиши стихотворение", false) { "CHAT" })
     }
-    @Test fun explicitTextTasksAvoidExtraGeneration() {
-        noClassifier("Перефразируй одним предложением: встреча завтра", RequestMode.CHAT)
-        noClassifier("Напиши короткое письмо о встрече", RequestMode.CHAT)
-        noClassifier("Объясни принцип работы", RequestMode.CHAT)
-        noClassifier("Объясни круговорот воды", RequestMode.CHAT)
-        noClassifier("Explain the water cycle in five paragraphs.", RequestMode.CHAT)
-        noClassifier("Как открыть Telegram?", RequestMode.CHAT)
+    @Test fun nontrivialTextRequestsUseSemanticClassification() {
+        for (request in listOf("Перефразируй одним предложением: встреча завтра",
+            "Напиши короткое письмо о встрече", "Объясни принцип работы",
+            "Объясни круговорот воды", "Explain the water cycle in five paragraphs.", "Как открыть Telegram?")) {
+            var calls = 0
+            assertEquals(RequestMode.CHAT, RequestRouter.route(request, false) { calls++; "CHAT" })
+            assertEquals(1, calls)
+        }
     }
     @Test fun combinedTextAndDeviceRequestsStillUseClassifier() {
         var called = false
@@ -51,6 +52,6 @@ class RequestRouterTest {
         }
     }
     @Test fun invalidClassificationCannotGrantTools() {
-        assertEquals(RequestMode.CHAT, RequestRouter.route("Расскажи о себе", false) { "AGENT and then CHAT" })
+        assertEquals(RequestMode.UNRESOLVED, RequestRouter.route("Расскажи о себе", false) { "AGENT and then CHAT" })
     }
 }

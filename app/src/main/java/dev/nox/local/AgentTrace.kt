@@ -86,6 +86,7 @@ internal enum class NativeInferenceOutcome { RETURNED, CANCELLED, TIMEOUT, CALLB
 
 internal sealed interface AgentTraceEvent {
     data object Start : AgentTraceEvent
+    data class Route(val mode: RequestMode, val source: RouteSource) : AgentTraceEvent
     data class Stop(val code: AgentStop) : AgentTraceEvent
     data class Batch(val status: LoopStatus, val confirmed: Int, val speculativeHits: Int, val elapsedMs: Long,
         val abort: PreDispatchReason? = null) : AgentTraceEvent
@@ -117,6 +118,7 @@ internal sealed interface AgentTraceEvent {
     /** Closed vocabulary. No request, answer, arguments, package, or screen contents. */
     fun json(): String = when (this) {
         Start -> """{"ev":"start"}"""
+        is Route -> """{"ev":"request_route","mode":"${mode.name}","source":"${source.name}"}"""
         is Batch -> """{"ev":"verified_batch","status":"${status.name}","confirmed":${confirmed.coerceAtLeast(0)},"speculativeHits":${speculativeHits.coerceAtLeast(0)},"latencyMs":${elapsedMs.coerceAtLeast(0)}""" +
             (abort?.let { ",\"abort\":\"${it.name}\"" } ?: "") + "}"
         is Stop -> """{"ev":"stop","code":"${code.name}"}"""

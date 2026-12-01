@@ -1655,9 +1655,11 @@ class NoxService : Service() {
         runWork("Думаю…", {
             val deadline = SystemClock.elapsedRealtime() + 120_000L
             val cancel = { stop() || SystemClock.elapsedRealtime() >= deadline }
-            if (RequestRouter.route(text, false) { model.classifyRequest(it, cancel) } == RequestMode.AGENT)
-                "Для управления приложениями разблокируй телефон."
-            else model.chat(prompt, null, false, cancel, request = text) {}
+            when (RequestRouter.route(text, false) { model.classifyRequest(it, cancel) }) {
+                RequestMode.AGENT -> "Для управления приложениями разблокируй телефон."
+                RequestMode.UNRESOLVED -> RequestReport.UNRESOLVED
+                RequestMode.CHAT -> RequestReport.textOnly(model.chat(RequestReport.chatPrompt(prompt), null, false, cancel, request = text) {})
+            }
         }, { finish(it.ifBlank { "Не удалось получить ответ." }, remember = true) })
         return id
     }
@@ -1740,7 +1742,7 @@ class NoxService : Service() {
             val now = SystemClock.elapsedRealtime()
             if (now - lastUpdate >= 80L) {
                 lastUpdate = now
-                main.post { updatePartial(partial) }
+                main.post { updatePartial(RequestReport.textOnly(partial)) }
             }
         }
     }
@@ -2017,11 +2019,37 @@ class NoxService : Service() {
                 }
             }
             val routeStart = SystemClock.elapsedRealtime()
-            val mode = if (deterministic || explicitAgent) RequestMode.AGENT else if (screenRequest || cloud != null || document != null) RequestMode.CHAT else RequestRouter.route(text, image != null) { classificationPrompt ->
-                model.classifyRequest(classificationPrompt, stop)
+            val contract = when {
+                deterministic -> RequestContract(text, RequestMode.AGENT, RouteSource.VERIFIED_GOAL)
+                explicitAgent -> RequestContract(text, RequestMode.AGENT, if (forceAgent) RouteSource.FORCED else RouteSource.EXISTING_EXPLICIT)
+                screenRequest -> RequestContract(text, RequestMode.CHAT, RouteSource.SCREEN_ANALYSIS)
+                document != null -> RequestContract(text, RequestMode.CHAT, RouteSource.ATTACHMENT)
+                cloud != null -> RequestContract(text, RequestMode.CHAT, RouteSource.CLOUD_TEXT)
+                else -> RequestRouter.resolve(text, image != null) { classificationPrompt ->
+                    model.classifyRequest(classificationPrompt, stop)
+                }
             }
-            android.util.Log.i("NoxLatency", "route=$mode elapsedMs=" + (SystemClock.elapsedRealtime() - routeStart))
-            val response = if (stop()) "Задача отменена." else if (screenRequest) {
+            val mode = contract.mode
+            val traceModel = when {
+                deterministic -> TraceModel(TraceProvider.NONE, null, TraceBackend.NONE)
+                cloud != null -> TraceModel(TraceProvider.OPENAI, cloud.slug, TraceBackend.REMOTE)
+                config != null -> TraceModel(TraceProvider.LITERT, ModelDownload.catalog[config.index].key,
+                    if (config.gpu) TraceBackend.GPU else TraceBackend.CPU)
+                else -> TraceModel(TraceProvider.UNKNOWN, null, TraceBackend.UNKNOWN)
+            }
+            // Text routes receive a diagnostic session without fabricating a journaled action.
+            // For an executing agent the same route event is appended to its real task session.
+            fun recordRoute(session: TraceSession) {
+                runCatching {
+                    agentTraceJournal.append(session, contract.trace(), System.currentTimeMillis(), SystemClock.elapsedRealtime())
+                }.onFailure { android.util.Log.w("NoxAgentTrace", "route_write_failed") }
+            }
+            if (mode != RequestMode.AGENT || stop())
+                recordRoute(TraceSession(actionId ?: 0L, traceModel, android.os.Process.myPid()))
+            android.util.Log.i("NoxLatency", "route=$mode source=" + contract.source.name + " elapsedMs=" + (SystemClock.elapsedRealtime() - routeStart))
+            val response = if (stop()) "Задача отменена." else if (mode == RequestMode.UNRESOLVED) {
+                RequestReport.UNRESOLVED
+            } else if (screenRequest) {
                 val file = File.createTempFile("screen-question-", ".jpg", cacheDir)
                 try {
                     val captured = if (screenFrame != null) { file.writeBytes(screenFrame); true }
@@ -2050,13 +2078,6 @@ class NoxService : Service() {
             } else if (mode == RequestMode.AGENT) {
                 val journalId = actionId ?: taskJournal.start(taskChat, text, forceAgent, preferCloud)
                 main.post { if (!destroyed) showAction(journalId, text) }
-                val traceModel = when {
-                    deterministic -> TraceModel(TraceProvider.NONE, null, TraceBackend.NONE)
-                    cloud != null -> TraceModel(TraceProvider.OPENAI, cloud.slug, TraceBackend.REMOTE)
-                    config != null -> TraceModel(TraceProvider.LITERT, ModelDownload.catalog[config.index].key,
-                        if (config.gpu) TraceBackend.GPU else TraceBackend.CPU)
-                    else -> TraceModel(TraceProvider.UNKNOWN, null, TraceBackend.UNKNOWN)
-                }
                 val traceSession = TraceSession(journalId, traceModel, android.os.Process.myPid())
                 var terminalRecorded = false
                 fun recordDiagnostic(event: AgentTraceEvent) {
@@ -2072,6 +2093,7 @@ class NoxService : Service() {
                     }.onFailure { android.util.Log.w("NoxAgentTrace", "diagnostic_write_failed") }
                 }
                 recordDiagnostic(AgentTraceEvent.Start)
+                recordRoute(traceSession)
                 try {
                 val inferredSearch = if (!preferCloud && !deterministic && image == null && unlocked() &&
                     !originalGoal.arithmetic && !originalGoal.searchNavigation && !originalGoal.telegramDraftGoal &&
@@ -2277,19 +2299,19 @@ class NoxService : Service() {
                     if (!terminalRecorded) recordDiagnostic(AgentTraceEvent.Stop(AgentStop.PRE_CORE_EXIT))
                 }
             } else if (cloud != null) {
-                generateCloudChat(text, cloud, context, stop, document).also {
+                RequestReport.textOnly(generateCloudChat(text, cloud, context, stop, document).also {
                     if (document == null && it.isNotBlank() && !stop()) replyKind = cloud.replyKind
-                }
+                })
             } else {
-                val result = model.chat(if (inPlace) "Ответь на запрос текстом. Не заявляй о выполнении внешних действий или поиске, которых не было.\n" + prompt else prompt, image, thinkingBudget > 0, stop, thinkingBudget = thinkingBudget, request = text) { chunk ->
+                val result = model.chat(RequestReport.chatPrompt(prompt), image, thinkingBudget > 0, stop, thinkingBudget = thinkingBudget, request = text) { chunk ->
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastUpdate >= 80) {
                     lastUpdate = now
-                    main.post { updatePartial(chunk) }
+                    main.post { updatePartial(RequestReport.textOnly(chunk)) }
                 }
             }
                 if (image == null && document == null && !stop() && result.isNotBlank()) replyKind = "chat"
-                result
+                RequestReport.textOnly(result)
             }
             val elapsed = SystemClock.elapsedRealtime() - start
             traceMemory("request_end")
