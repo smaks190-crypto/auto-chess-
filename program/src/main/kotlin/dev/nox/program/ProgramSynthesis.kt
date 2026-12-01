@@ -7,7 +7,8 @@ enum class SynthesisFeedbackCode { INITIAL, HOLE, COMPILE_ERROR, SEGMENT_SHAPE, 
 data class SynthesisFeedback(
     val code: SynthesisFeedbackCode, val compileCode: CompileCode? = null,
     val offset: Int? = null, val fault: ProgramFault? = null, val question: String? = null,
-    val sourceFormat: ProgramSourceFormat? = null
+    val sourceFormat: ProgramSourceFormat? = null,
+    val syntax: SyntaxIssue? = null, val operator: SyntaxOperator? = null
 )
 data class SegmentEffect(val segment: Int, val operation: Capability, val target: String,
     val state: AttemptState)
@@ -156,9 +157,9 @@ class ProgramSynthesis(private val request: String, private val app: String, pri
                 ?: CompileResult.Rejected(decoded.code ?: CompileCode.SYNTAX, 0)
             if (compiled is CompileResult.Rejected) {
                 onCompile(ProgramCompileReport(calls, decoded.format, ProgramCompileStatus.REJECTED,
-                    source.length, compiled.code, compiled.offset))
+                    source.length, compiled.code, compiled.offset, compiled.syntax, compiled.operator))
                 feedback = SynthesisFeedback(SynthesisFeedbackCode.COMPILE_ERROR, compiled.code, compiled.offset,
-                    sourceFormat = decoded.format)
+                    sourceFormat = decoded.format, syntax = compiled.syntax, operator = compiled.operator)
                 if (++repairs >= 3) return result(SynthesisEnd.PARTIAL, feedback)
                 continue
             }

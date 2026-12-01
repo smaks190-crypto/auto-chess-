@@ -12,8 +12,11 @@ object ProgramCompiler {
     private val namePattern = Regex("[A-Za-z][A-Za-z0-9_]{0,31}")
     private val wordPattern = Regex("[A-Za-z_0-9$-]+")
 
-    private class Invalid(val code: CompileCode, val offset: Int) : RuntimeException()
+    private class Invalid(val code: CompileCode, val offset: Int,
+        val syntax: SyntaxIssue? = null, val operator: SyntaxOperator? = null) : RuntimeException()
     private fun fail(code: CompileCode, offset: Int = 0): Nothing = throw Invalid(code, offset)
+    private fun syntax(issue: SyntaxIssue, offset: Int, operator: SyntaxOperator? = null): Nothing =
+        throw Invalid(CompileCode.SYNTAX, offset, issue, operator)
 
     private sealed interface Form {
         val offset: Int
@@ -28,14 +31,14 @@ object ProgramCompiler {
         fun parse(): Form {
             val root = form(0)
             space()
-            if (pos != source.length) fail(CompileCode.SYNTAX, pos)
+            if (pos != source.length) syntax(SyntaxIssue.TRAILING_INPUT, pos)
             return root
         }
         private fun form(depth: Int): Form {
             space()
             val at = pos
             if (depth > MAX_PARSE_DEPTH || ++tokens > MAX_TOKENS) fail(CompileCode.BOUNDS, at)
-            if (pos >= source.length) fail(CompileCode.SYNTAX, at)
+            if (pos >= source.length) syntax(SyntaxIssue.EXPECTED_EXPRESSION, at)
             return when (source[pos]) {
                 '(' -> {
                     pos++
@@ -45,7 +48,7 @@ object ProgramCompiler {
                         items.add(form(depth + 1))
                         space()
                     }
-                    if (pos >= source.length) fail(CompileCode.SYNTAX, at)
+                    if (pos >= source.length) syntax(SyntaxIssue.UNCLOSED_LIST, at)
                     pos++
                     Form.ListForm(items.toList(), at)
                 }
@@ -54,31 +57,31 @@ object ProgramCompiler {
                     val value = StringBuilder()
                     while (pos < source.length && source[pos] != '"') {
                         val ch = source[pos++]
-                        if (ch.code < 32) fail(CompileCode.SYNTAX, pos - 1)
+                        if (ch.code < 32) syntax(SyntaxIssue.CONTROL_IN_STRING, pos - 1)
                         if (ch == '\\') {
-                            if (pos >= source.length) fail(CompileCode.SYNTAX, pos)
+                            if (pos >= source.length) syntax(SyntaxIssue.INVALID_ESCAPE, pos)
                             value.append(when (source[pos++]) {
                                 '"' -> '"'
                                 '\\' -> '\\'
                                 'n' -> '\n'
                                 't' -> '\t'
-                                else -> fail(CompileCode.SYNTAX, pos - 1)
+                                else -> syntax(SyntaxIssue.INVALID_ESCAPE, pos - 1)
                             })
                         } else value.append(ch)
                         if (value.length > MAX_TEXT) fail(CompileCode.BOUNDS, at)
                     }
-                    if (pos >= source.length) fail(CompileCode.SYNTAX, at)
+                    if (pos >= source.length) syntax(SyntaxIssue.UNCLOSED_STRING, at)
                     pos++
                     if (pos < source.length && !source[pos].isWhitespace() && source[pos] != ')')
-                        fail(CompileCode.SYNTAX, pos)
+                        syntax(SyntaxIssue.MISSING_SEPARATOR, pos)
                     Form.Atom(value.toString(), true, at)
                 }
-                ')' -> fail(CompileCode.SYNTAX, at)
+                ')' -> syntax(SyntaxIssue.UNEXPECTED_CLOSE, at)
                 else -> {
                     while (pos < source.length && !source[pos].isWhitespace() && source[pos] !in charArrayOf('(', ')', '"')) pos++
                     val word = source.substring(at, pos)
-                    if (word.isEmpty() || word.length > 64 || !wordPattern.matches(word)) fail(CompileCode.SYNTAX, at)
-                    if (pos < source.length && source[pos] == '"') fail(CompileCode.SYNTAX, pos)
+                    if (word.isEmpty() || word.length > 64 || !wordPattern.matches(word)) syntax(SyntaxIssue.INVALID_ATOM, at)
+                    if (pos < source.length && source[pos] == '"') syntax(SyntaxIssue.MISSING_SEPARATOR, pos)
                     Form.Atom(word, false, at)
                 }
             }
@@ -101,26 +104,26 @@ object ProgramCompiler {
                 types[name] = if (value is Parameter.App) ValueType.APP else ValueType.TEXT
             }
             val root = Reader(source).parse().list()
-            if (root.size < 3 || root[0].word() != "program") fail(CompileCode.SYNTAX)
+            if (root.size < 3 || root[0].word() != "program") syntax(SyntaxIssue.INVALID_ROOT, 0)
             if (root[1].word() != "1") fail(CompileCode.VERSION, root[1].offset)
             val compiler = Checker(contract.parameters.keys)
             val statements = compiler.block(root.drop(2), types, 0)
             if (!contract.capabilities.containsAll(compiler.required)) fail(CompileCode.CAPABILITY)
             CompileResult.Ready(CompiledProgram(statements, contract, compiler.required))
         } catch (e: Invalid) {
-            CompileResult.Rejected(e.code, e.offset)
+            CompileResult.Rejected(e.code, e.offset, e.syntax, e.operator)
         }
     }
 
-    private fun Form.list(): List<Form> = (this as? Form.ListForm)?.items ?: fail(CompileCode.SYNTAX, offset)
+    private fun Form.list(): List<Form> = (this as? Form.ListForm)?.items ?: syntax(SyntaxIssue.EXPECTED_LIST, offset)
     private fun Form.word(): String {
-        val a = this as? Form.Atom ?: fail(CompileCode.SYNTAX, offset)
-        if (a.quoted) fail(CompileCode.SYNTAX, offset)
+        val a = this as? Form.Atom ?: syntax(SyntaxIssue.EXPECTED_WORD, offset)
+        if (a.quoted) syntax(SyntaxIssue.EXPECTED_WORD, offset)
         return a.text
     }
     private fun Form.string(): String {
-        val a = this as? Form.Atom ?: fail(CompileCode.SYNTAX, offset)
-        if (!a.quoted) fail(CompileCode.SYNTAX, offset)
+        val a = this as? Form.Atom ?: syntax(SyntaxIssue.EXPECTED_STRING, offset)
+        if (!a.quoted) syntax(SyntaxIssue.EXPECTED_STRING, offset)
         return a.text
     }
     private fun Form.name(): String = word().also {
@@ -156,7 +159,7 @@ object ProgramCompiler {
         }
         private fun predicate(form: Form, types: Map<String, ValueType>): Predicate {
             val a = form.list()
-            if (a.size != 3) fail(CompileCode.SYNTAX, form.offset)
+            if (a.size != 3) syntax(SyntaxIssue.PREDICATE_ARITY, form.offset)
             val comparison = when (a[0].word()) {
                 "eq" -> Comparison.EQ
                 "contains" -> Comparison.CONTAINS
@@ -167,7 +170,7 @@ object ProgramCompiler {
         }
         private fun nested(form: Form, types: Map<String, ValueType>, depth: Int): List<Statement> {
             val a = form.list()
-            if (a.isEmpty() || a[0].word() != "block") fail(CompileCode.SYNTAX, form.offset)
+            if (a.isEmpty() || a[0].word() != "block") syntax(SyntaxIssue.EXPECTED_BLOCK, form.offset)
             return block(a.drop(1), types.toMutableMap(), depth)
         }
         fun block(forms: List<Form>, types: MutableMap<String, ValueType>, depth: Int): List<Statement> {
@@ -176,11 +179,13 @@ object ProgramCompiler {
                 val id = ++count
                 if (count > MAX_STATEMENTS) fail(CompileCode.BOUNDS, f.offset)
                 val a = f.list()
-                if (a.isEmpty()) fail(CompileCode.SYNTAX, f.offset)
+                if (a.isEmpty()) syntax(SyntaxIssue.EMPTY_STATEMENT, f.offset)
+                val keyword = a[0].word()
                 fun arity(vararg sizes: Int) {
-                    if (a.size !in sizes) fail(CompileCode.SYNTAX, f.offset)
+                    if (a.size !in sizes) syntax(SyntaxIssue.ARGUMENT_COUNT, f.offset,
+                        SyntaxOperator.entries.firstOrNull { it.name.equals(keyword, ignoreCase = true) })
                 }
-                val op = when (a[0].word()) {
+                val op = when (keyword) {
                     "launch" -> { arity(2); need(Capability.LAUNCH); Op.Launch(value(a[1], types, ValueType.APP) as Expr.Ref) }
                     "observe" -> { arity(1); need(Capability.OBSERVE); Op.Observe }
                     "find" -> {

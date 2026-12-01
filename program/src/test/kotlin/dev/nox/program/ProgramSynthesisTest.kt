@@ -192,6 +192,28 @@ class ProgramSynthesisTest {
         }
     }
 
+    @Test fun syntaxRepairReceivesTypedCauseAndCorrectOperatorForm() {
+        val w = Fixture()
+        val reports = mutableListOf<ProgramCompileReport>()
+        val result = ProgramSynthesis("Find record in fixture", "fixture", w, { input ->
+            when (input.call) {
+                1 -> "(program 1 (find b))"
+                2 -> {
+                    assertEquals(SyntaxIssue.ARGUMENT_COUNT, input.feedback.syntax)
+                    assertEquals(SyntaxOperator.FIND, input.feedback.operator)
+                    assertEquals(1, w.actions.size) // only the host launch
+                    tap
+                }
+                else -> src("""(program 1 (find n "text") (read n v) (finish @v))""")
+            }
+        }, onCompile = { reports.add(it) }).run()
+        assertEquals(SynthesisEnd.FINISH_REQUESTED, result.end)
+        assertEquals(SyntaxIssue.ARGUMENT_COUNT, reports.first().syntax)
+        assertEquals(SyntaxOperator.FIND, reports.first().operator)
+        assertEquals(2, w.actions.size)
+        assertEquals("actual record", result.evidence.single().text)
+    }
+
     @Test fun explicitFinishIsNotGoalSuccessAndEvidenceIdsSpanSegments() {
         val w = Fixture().also { it.changeOnTap = false }
         val result = ProgramSynthesis("Find record in fixture", "fixture", w, {

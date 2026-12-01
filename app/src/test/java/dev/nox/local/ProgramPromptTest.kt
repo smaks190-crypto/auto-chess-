@@ -25,6 +25,19 @@ class ProgramPromptTest {
         assertFalse(prompt.contains("launch параметра app"))
         assertTrue(prompt.contains("(program 1 (find n"))
     }
+    @Test fun compilerRepairPromptNamesViolationAndExpectedOperator() {
+        val input = SynthesisInput("Read record", "fixture", 2, 200,
+            Snapshot(1, "fixture/window", emptyList()),
+            SynthesisFeedback(SynthesisFeedbackCode.COMPILE_ERROR, CompileCode.SYNTAX, 26,
+                sourceFormat = ProgramSourceFormat.RAW, syntax = SyntaxIssue.ARGUMENT_COUNT,
+                operator = SyntaxOperator.FIND), emptyList(), emptyList())
+        val prompt = ProgramPrompt.build(input)
+        assertTrue(prompt.contains("ARGUMENT_COUNT"))
+        assertTrue(prompt.contains("offset=26"))
+        assertTrue(prompt.contains("Допустимая форма оператора: (find h"))
+        assertTrue(prompt.contains("НЕ запятыми"))
+        assertFalse(prompt.contains("[\"text\"]"))
+    }
     @Test fun reportDistinguishesCompileFailureAndPredispatchFault() {
         val base = SynthesisResult(SynthesisEnd.PARTIAL, 2, 1, 4, emptyList(), emptyList(),
             SynthesisFeedback(SynthesisFeedbackCode.COMPILE_ERROR, compileCode = CompileCode.TYPE))

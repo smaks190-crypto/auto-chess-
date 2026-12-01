@@ -55,9 +55,44 @@ class CompiledProgram internal constructor(
 }
 
 enum class CompileCode { SOURCE_LIMIT, SYNTAX, VERSION, UNKNOWN_OP, TYPE, BOUNDS, CAPABILITY, CONTRACT }
+/** Closed, content-free compiler diagnostics. The guidance is language syntax,
+ * not a proposed user action. No input tokens or literal values are stored. */
+enum class SyntaxIssue(val guidance: String) {
+    EXPECTED_EXPRESSION("Write a complete parenthesized expression."),
+    TRAILING_INPUT("Return exactly one (program 1 ...) root; no trailing text or second root."),
+    UNCLOSED_LIST("Close every opening parenthesis with a matching closing parenthesis."),
+    UNCLOSED_STRING("Close the double-quoted string."),
+    CONTROL_IN_STRING("Use escaped newline or tab inside a string, not a literal control character."),
+    INVALID_ESCAPE("Only escaped double quote, backslash, n and t are supported in strings."),
+    MISSING_SEPARATOR("Separate arguments with a space. Do not put commas between arguments."),
+    UNEXPECTED_CLOSE("Remove the unmatched closing parenthesis."),
+    INVALID_ATOM("Use only bare ASCII identifiers, numeric bounds or variable references; quote roles and text. Do not use commas, brackets or JSON punctuation."),
+    EXPECTED_LIST("Wrap each operation and predicate in parentheses; no bare statements."),
+    EXPECTED_WORD("Use an unquoted operator name or identifier here."),
+    EXPECTED_STRING("Use a double-quoted string here, including role names and hole questions."),
+    INVALID_ROOT("Start with (program 1 followed by parenthesized operations and a final closing parenthesis."),
+    EXPECTED_BLOCK("Use (block OPERATION...) for a branch or loop body."),
+    EMPTY_STATEMENT("Remove the empty parentheses or put a valid operator inside."),
+    PREDICATE_ARITY("Use (eq @observed \"text\") or (contains @observed \"text\")."),
+    ARGUMENT_COUNT("Use the exact number and order of arguments shown for this operator.")
+}
+
+/** The compiler reports only a known operator, never an arbitrary source word. */
+enum class SyntaxOperator(val form: String) {
+    LAUNCH("(launch @app)"), OBSERVE("(observe)"),
+    FIND("(find h \"role\") or (find h \"role\" \"label\")"),
+    READ("(read h v)"), LET("(let v \"text\")"), TAP("(tap h)"),
+    TYPE("(type h \"text\")"), SCROLL("(scroll h down) or (scroll h up)"),
+    ASSERT("(assert (eq @v \"text\"))"),
+    IF("(if (eq @v \"text\") (block ...) (block ...)) or omit the second block"),
+    FOR("(for k (\"A\" \"B\") (block ...))"),
+    UNTIL("(until 3 (eq @v \"text\") (block ...))"),
+    HOLE("(hole \"question\")")
+}
 sealed interface CompileResult {
     data class Ready(val program: CompiledProgram) : CompileResult
-    data class Rejected(val code: CompileCode, val offset: Int) : CompileResult
+    data class Rejected(val code: CompileCode, val offset: Int,
+        val syntax: SyntaxIssue? = null, val operator: SyntaxOperator? = null) : CompileResult
 }
 
 enum class Direction { UP, DOWN }

@@ -6,7 +6,8 @@ enum class ProgramSourceFormat { RAW, FENCED, EMPTY, OTHER, INVALID_FENCE, TOO_L
 enum class ProgramCompileStatus { ACCEPTED, REJECTED, SHAPE_REJECTED }
 data class ProgramCompileReport(val call: Int, val format: ProgramSourceFormat,
     val status: ProgramCompileStatus, val chars: Int, val code: CompileCode? = null,
-    val offset: Int? = null)
+    val offset: Int? = null, val syntax: SyntaxIssue? = null,
+    val operator: SyntaxOperator? = null)
 
 internal data class DecodedProgram(val format: ProgramSourceFormat, val source: String?,
     val code: CompileCode? = null)

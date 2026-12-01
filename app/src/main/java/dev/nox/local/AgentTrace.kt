@@ -134,7 +134,9 @@ internal sealed interface AgentTraceEvent {
         is ProgramBinding -> """{"ev":"program_binding","code":"${code.name}"}"""
         is ProgramCompile -> """{"ev":"program_compile","call":${report.call},"format":"${report.format.name}","status":"${report.status.name}","chars":${report.chars}""" +
             (report.code?.let { ",\"code\":\"${it.name}\"" } ?: "") +
-            (report.offset?.let { ",\"offset\":$it" } ?: "") + "}"
+            (report.offset?.let { ",\"offset\":$it" } ?: "") +
+            (report.syntax?.let { ",\"syntax\":\"${it.name}\"" } ?: "") +
+            (report.operator?.let { ",\"operator\":\"${it.name}\"" } ?: "") + "}"
         is ProgramSegment -> """{"ev":"program_segment","status":"${status.name}","fuel":$fuel,"attempts":$attempts,"reads":$reads""" +
             (fault?.let { ",\"fault\":\"${it.name}\"" } ?: "") +
             (rejection?.let { ",\"rejection\":\"${it.name}\"" } ?: "") + "}"

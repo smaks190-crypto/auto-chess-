@@ -187,6 +187,31 @@ class ProgramTest {
         assertTrue(w.actions.isEmpty())
     }
 
+    @Test fun syntaxDiagnosticsIdentifyActualGrammarViolationWithoutEchoingText() {
+        val cases = listOf(
+            "(program 1 (observe)) (program 1 (observe))" to SyntaxIssue.TRAILING_INPUT,
+            "(program 1 (observe)" to SyntaxIssue.UNCLOSED_LIST,
+            "(program 1 (hole \"unfinished" to SyntaxIssue.UNCLOSED_STRING,
+            "(program 1 (find h \"button\",\"secret\"))" to SyntaxIssue.MISSING_SEPARATOR,
+            "(program 1 (find h button))" to SyntaxIssue.EXPECTED_STRING,
+            "(program 1 (find h [button]))" to SyntaxIssue.INVALID_ATOM,
+            "(program 1 (tap))" to SyntaxIssue.ARGUMENT_COUNT,
+            "(program 1 observe)" to SyntaxIssue.EXPECTED_LIST,
+            "(program 1 (\"observe\"))" to SyntaxIssue.EXPECTED_WORD,
+            "(program 1 ())" to SyntaxIssue.EMPTY_STATEMENT
+        )
+        for ((source, expected) in cases) {
+            val result = ProgramCompiler.compile(source, contract()) as CompileResult.Rejected
+            assertEquals(source, CompileCode.SYNTAX, result.code)
+            assertEquals(source, expected, result.syntax)
+            assertTrue(result.offset in source.indices)
+            assertFalse(result.toString().contains("secret"))
+        }
+        val arity = ProgramCompiler.compile("(program 1 (find h))", contract()) as CompileResult.Rejected
+        assertEquals(SyntaxOperator.FIND, arity.operator)
+        assertEquals(SyntaxIssue.ARGUMENT_COUNT, arity.syntax)
+    }
+
     @Test fun compilerRejectsUnknownOperationsBoundsAndWrongTypesBeforeExecution() {
         reject("(program 2 (observe))", CompileCode.VERSION)
         reject("(program 1 (shell \"anything\"))", CompileCode.UNKNOWN_OP)
