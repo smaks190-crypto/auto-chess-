@@ -399,11 +399,29 @@ internal class AndroidAgentTools(
      * Opaque task-local keys include exact prior identity and path, never a transient
      * screen index. Refuse truncated/password-containing projections rather than
      * claiming a unique target in an incomplete observation. */
-    fun discoverProgramApp(request: String): String? {
+    fun discoverProgramApp(request: String): ProgramAppResolution {
         check(!programPortActive && journaledProgramPort)
-        val result = execute(AgentDecision.Tool("apps", ""))
-        runCatching { diagnostic(AgentTraceEvent.result("apps", result, true)) }
-        return if (result is ToolOutcome.Ok) ProgramAppBinding.select(request, apps) else null
+        checkActive()
+        val resolution = try {
+            // The 80-entry apps response is a model-output limit, not a discovery limit.
+            // Match before truncating, and never send the full inventory to the model.
+            val pm = context.packageManager
+            val candidates = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .distinctBy { it.activityInfo.packageName }
+                .filter { permitted(it.activityInfo.packageName) }
+            if (candidates.size > ProgramAppBinding.INVENTORY_LIMIT)
+                ProgramAppResolution(ProgramBindingCode.INVENTORY_LIMIT)
+            else {
+                val inventory = candidates.associate { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+                ProgramAppBinding.resolve(request, inventory).also { binding ->
+                    binding.pkg?.let { pkg -> apps[pkg] = inventory.getValue(pkg) }
+                }
+            }
+        } catch (e: AgentDenied) { throw e }
+        catch (_: Exception) { ProgramAppResolution(ProgramBindingCode.DISCOVERY_FAILED) }
+        checkActive()
+        runCatching { diagnostic(AgentTraceEvent.ProgramBinding(resolution.code)) }
+        return resolution
     }
 
     fun programWorld(pkg: String, onTool: (String) -> Unit = {}): World {

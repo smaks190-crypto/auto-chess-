@@ -53,7 +53,8 @@ internal enum class AgentStop {
     PROGRAM_PARTIAL,
     PROGRAM_RECONCILE,
     PROGRAM_DENIED,
-    PROGRAM_MODEL_ERROR
+    PROGRAM_MODEL_ERROR,
+    PROGRAM_SCOPE_UNRESOLVED
 }
 
 internal enum class TraceTool {
@@ -92,6 +93,7 @@ internal sealed interface AgentTraceEvent {
     data object Start : AgentTraceEvent
     data class Route(val mode: RequestMode, val source: RouteSource) : AgentTraceEvent
     data class ProgramRoute(val enabled: Boolean) : AgentTraceEvent
+    data class ProgramBinding(val code: ProgramBindingCode) : AgentTraceEvent
     data class ProgramSegment(val status: dev.nox.program.RunStatus, val fuel: Int,
         val attempts: Int, val reads: Int, val fault: dev.nox.program.FaultCode?,
         val rejection: dev.nox.program.DispatchRejection?) : AgentTraceEvent
@@ -128,6 +130,7 @@ internal sealed interface AgentTraceEvent {
         Start -> """{"ev":"start"}"""
         is Route -> """{"ev":"request_route","mode":"${mode.name}","source":"${source.name}"}"""
         is ProgramRoute -> """{"ev":"program_route","enabled":$enabled}"""
+        is ProgramBinding -> """{"ev":"program_binding","code":"${code.name}"}"""
         is ProgramSegment -> """{"ev":"program_segment","status":"${status.name}","fuel":$fuel,"attempts":$attempts,"reads":$reads""" +
             (fault?.let { ",\"fault\":\"${it.name}\"" } ?: "") +
             (rejection?.let { ",\"rejection\":\"${it.name}\"" } ?: "") + "}"

@@ -2149,10 +2149,11 @@ class NoxService : Service() {
                     journaledProgramPort = !preferCloud)
                 // Pilot: only general local tasks with an independently bound
                 // explicit app. Keep established verified routes unchanged.
-                val programApp = if (!preferCloud && !deterministic && inferredSearch == null &&
+                val programBinding = if (!preferCloud && !deterministic && inferredSearch == null &&
                     !goal.supported && !goal.requiresNoModel && !goal.arithmetic &&
                     image == null && document == null && resumedActionId == null && !stop())
                     tools.discoverProgramApp(text) else null
+                val programApp = programBinding?.pkg
                 if (!preferCloud && !deterministic && inferredSearch == null)
                     recordDiagnostic(AgentTraceEvent.ProgramRoute(programApp != null))
                 val inspected = mutableSetOf<Any>()
@@ -2285,6 +2286,12 @@ class NoxService : Service() {
                     } finally {
                         runCatching { auxiliaryVision?.close() }
                     }
+                } else if (programBinding != null && programApp == null) {
+                    // A general local task selected for the program pilot must
+                    // not silently fall back to a model choosing legacy clicks.
+                    recordDiagnostic(AgentTraceEvent.Stop(AgentStop.PROGRAM_SCOPE_UNRESOLVED))
+                    "Не удалось однозначно определить приложение для программы (" +
+                        programBinding.code.name + "). Укажи точное название установленного приложения. Действия не выполнялись."
                 } else if (programApp != null) {
                     // Do not fall back to one-step execution after any program
                     // starts. The single port retains all unknown/denial state.
