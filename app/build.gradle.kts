@@ -92,7 +92,7 @@ val stageProceduralQaApk by tasks.registering {
     }
 }
 tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn(stageProceduralQaApk) }
-tasks.matching { it.name == "testDebugUnitTest" }.configureEach { dependsOn(":proceduralapp:testDebugUnitTest") }
+tasks.matching { it.name == "testDebugUnitTest" }.configureEach { dependsOn(":proceduralapp:testDebugUnitTest", ":program:test") }
 // Supply the source root explicitly; tests must not depend on the runner's working directory.
 tasks.withType<Test>().configureEach {
     systemProperty("nox.mainSourceDir", layout.projectDirectory.dir("src/main").asFile.absolutePath)
