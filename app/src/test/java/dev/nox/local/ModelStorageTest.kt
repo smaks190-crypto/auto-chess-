@@ -23,6 +23,26 @@ class ModelStorageTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun deletionRemovesAllCopiesOfOnlySelectedModel() {
+        val dir = Files.createTempDirectory("model-delete").toFile()
+        try {
+            val hash = "a".repeat(64)
+            val names = listOf("gemma.litertlm", "gemma.litertlm.part",
+                "gemma.imported.$hash.litertlm", "gemma.catalog.$hash.litertlm",
+                "gemma.catalog.12345678-abcd-1234-abcd-123456789abc.litertlm.part",
+                "gemma-import-123.part")
+            val keep = listOf("qwen.litertlm", "gemma-other.litertlm", "gemma.notes.litertlm", "chat.db")
+            (names + keep).forEach { File(dir, it).writeText("123") }
+            File(dir, "gemma.catalog." + "b".repeat(64) + ".litertlm").mkdir()
+            assertEquals(names.toSet(), ModelStorage.localFiles(dir, "gemma").map { it.name }.toSet())
+            assertEquals(18L, ModelStorage.deleteLocalFiles(dir, "gemma"))
+            assertTrue(ModelStorage.localFiles(dir, "gemma").isEmpty())
+            keep.forEach { assertEquals("123", File(dir, it).readText()) }
+            assertEquals(0L, ModelStorage.deleteLocalFiles(dir, "gemma"))
+            assertThrows(IllegalArgumentException::class.java) { ModelStorage.deleteLocalFiles(dir, "../gemma") }
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun cancellationRemovesOnlyTemporaryCopy() {
         val dir = Files.createTempDirectory("model-cancel").toFile()
         try {

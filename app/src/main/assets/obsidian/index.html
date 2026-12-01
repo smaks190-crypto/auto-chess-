@@ -1,0 +1,1193 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="theme-color" content="#111113"><title>N.O.X / Obsidian</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--bg:#111113;--panel:#19191c;--raised:#222225;--edge:#2c2c31;--text:#f3f2f0;--muted:#a3a1a4;--dim:#8b8a92;--accent:#c9b6ff;--gold:#f0bf83;--green:#91d7ae;--red:#ee9297;--r:19px;--sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--mono:ui-monospace,Consolas,monospace}html,body{height:100%;margin:0}body{font:14px var(--sans);background:#080809;color:var(--text);display:grid;place-items:center;-webkit-tap-highlight-color:transparent}button,input,textarea,select{font:inherit;color:inherit}button{border:0;cursor:pointer;background:none}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.4;cursor:default}button,textarea{touch-action:manipulation}button{transition:background .18s,transform .18s,opacity .18s}button:not(:disabled):active{transform:scale(.96)}svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}button,svg{flex-shrink:0}h1,h2,h3,p{margin:0}small{font-size:11px}strong{font-weight:650} [hidden]{display:none!important} .app{position:relative;width:min(100%,450px);height:min(100%,920px);background:var(--bg);display:flex;flex-direction:column;overflow:hidden;border:1px solid #303034;border-radius:32px;isolation:isolate;box-shadow:0 24px 80px #0008} @media(max-width:520px){.app{width:100%;height:100dvh;max-height:none;border:0;border-radius:0}} .top{display:flex;align-items:center;justify-content:space-between;padding:18px 18px 14px;gap:10px;border-bottom:1px solid #ffffff08;flex:none}.brand{display:flex;align-items:center;gap:10px}.mark{width:33px;height:33px;display:grid;place-items:center;position:relative;border-radius:11px;background:#222126;border:1px solid #38333d;color:#e5d8ff}.mark svg{width:22px;height:22px}.brandname{font-size:17px;font-weight:750;letter-spacing:2.5px}.brandmeta{font-size:10px;letter-spacing:.06em;color:var(--muted);display:flex;align-items:center;gap:5px;margin-top:3px}.dot{width:6px;height:6px;border-radius:50%;display:inline-block;background:var(--gold);flex:none}.dot.green{background:var(--green)}.topright{display:flex;align-items:center;gap:6px}.demo{border:1px solid #4c3b28;background:#28221b;color:#e8ba85;padding:5px 8px;border-radius:7px;font:10px var(--mono);letter-spacing:.06em}.iconbtn{width:39px;height:39px;display:grid;place-items:center;background:var(--raised);border:1px solid var(--edge);border-radius:12px;color:var(--muted)}.iconbtn:hover{color:var(--text);background:#2e2b34}.main{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}.screen{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#49434f transparent;padding:20px 18px 22px}.screen.chat{display:flex;flex-direction:column;padding:0;overflow:hidden}.scrollchat{flex:1;overflow:auto;min-height:0;padding:20px 18px 12px;scrollbar-width:thin}.eyebrow{font:10px var(--mono);color:var(--dim);letter-spacing:.12em;text-transform:uppercase;display:flex;align-items:center;gap:8px}.sectionhead{display:flex;justify-content:space-between;align-items:center;margin:0 0 18px;gap:10px}.sectionhead h1{font-size:29px;letter-spacing:-1.1px;font-weight:640}.sectionhead p{color:var(--muted);font-size:12px;margin-top:5px;line-height:1.4}.tag{border:1px solid var(--edge);border-radius:7px;padding:4px 7px;font:10px var(--mono);color:var(--muted);white-space:nowrap}.hero{margin:18px 0 20px}.hero h1{font-size:31px;line-height:1.12;letter-spacing:-1.4px;font-weight:560;margin:11px 0 9px}.hero h1 em{font-style:normal;color:var(--accent)}.hero p{font-size:13px;line-height:1.55;color:var(--muted);max-width:310px}.quickgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:23px}.quick{background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:12px;text-align:left;display:flex;align-items:center;gap:9px;min-height:55px}.quick svg{color:var(--accent);width:17px;height:17px}.quick span{font-size:12px;font-weight:550}.quick:hover{background:var(--raised)}.rule{display:flex;align-items:center;gap:10px;color:var(--dim);font:10px var(--mono);margin:19px 0}.rule:before,.rule:after{content:"";height:1px;flex:1;background:var(--edge)}.msg{font-size:14px;line-height:1.6;overflow-wrap:anywhere;animation:appear .24s ease both;margin-bottom:18px}.msg.user{margin-left:auto;max-width:86%;width:fit-content;background:#2b2930;border:1px solid #38343e;padding:11px 14px;border-radius:17px 17px 4px 17px}.msg.bot{max-width:100%;padding:0 2px}.msg .who{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px;margin-bottom:7px}.mini-mark{width:20px;height:20px;display:grid;place-items:center;border:1px solid #3c3745;background:#222126;border-radius:6px;color:var(--accent)}.mini-mark svg{width:14px;height:14px}.msgtext{white-space:pre-wrap}.msgfoot{display:flex;gap:7px;align-items:center;color:var(--dim);font:10px var(--mono);margin-top:8px}.tiny{padding:5px 7px;display:inline-flex;align-items:center;gap:5px;border-radius:8px;color:var(--muted);font:11px var(--sans);background:var(--panel);border:1px solid var(--edge)}.tiny svg{width:14px;height:14px}.think{display:flex;align-items:center;gap:9px;width:fit-content;background:#1d1b19;border:1px solid #3b3027;border-radius:12px;padding:9px 12px;margin-bottom:14px;color:var(--gold);font-size:12px}.thinkgrid{display:grid;grid-template-columns:repeat(3,3px);gap:3px;transform:rotate(12deg)}.thinkgrid i{width:3px;height:3px;border-radius:1px;background:var(--gold);animation:blink 1.2s infinite;animation-delay:calc(var(--i)*.1s)}@keyframes blink{0%,100%{opacity:.17}50%{opacity:1}}@keyframes appear{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}.composerArea{padding:7px 14px 13px;flex:none;background:var(--bg)}.composer{position:relative;border-radius:21px;padding:11px;background:#202023;border:1px solid #3a373e;overflow:hidden}.composer:after{content:"";position:absolute;bottom:0;left:12%;right:12%;height:1px;background:linear-gradient(90deg,transparent,#a694ee,#bdb1fc,#edbd92,transparent);opacity:.75;box-shadow:0 0 12px #a694ee}.composer:focus-within{border-color:#74688a}.composer.busy:after,.composer:focus-within:after{animation:beam 2.5s ease-in-out infinite;background:linear-gradient(90deg,transparent,#9b83ec,#f1c0a4,#9b83ec,transparent);background-size:180% 100%;opacity:1}@keyframes beam{0%,100%{background-position:0% 50%;filter:brightness(.85)}50%{background-position:100% 50%;filter:brightness(1.4)}}.composer textarea{display:block;width:100%;border:0;background:transparent;resize:none;outline:0!important;min-height:43px;max-height:100px;padding:4px 5px;font-size:15px;line-height:1.5}.composer textarea::placeholder{color:#9c9aa1}.controls{display:flex;align-items:center;gap:6px;margin-top:5px}.round{width:34px;height:34px;border:1px solid #3a383d;border-radius:50%;display:grid;place-items:center;color:var(--muted);background:#262529}.round svg{width:17px;height:17px}.send{background:#eeedf0;color:#141417;border-color:#eeedf0;margin-left:auto;width:37px;height:37px}.send svg{width:19px;height:19px}.chip{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted);border-radius:9px;padding:7px 8px;white-space:nowrap;background:#2a292d;border:1px solid #3b383e}.chip svg{width:13px;height:13px}.chip.active{color:#d8c9ff;background:#332c40;border-color:#51445f}.chip.agent{color:var(--gold);background:#332820;border-color:#56402b}.nav{display:flex;gap:4px;flex:none;background:#151517;border-top:1px solid var(--edge);padding:8px 10px calc(9px + env(safe-area-inset-bottom));z-index:5}.nav button{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;border-radius:13px;padding:8px 0 6px;color:var(--muted);font-size:10px;min-height:52px}.nav svg{width:21px;height:21px}.nav button.active{background:#26232d;color:#e2d6ff}.nav button.active:before{content:"";position:absolute;width:18px;height:2px;top:2px;left:calc(50% - 9px);background:var(--accent);border-radius:2px}.count{position:absolute;top:3px;right:calc(50% - 27px);color:#201810;background:var(--gold);border-radius:10px;font:10px var(--mono);padding:2px 5px}.card{border:1px solid var(--edge);background:var(--panel);border-radius:var(--r);padding:15px;margin-bottom:12px}.card h3{font-size:14px;font-weight:650}.card p{font-size:12px;line-height:1.55;color:var(--muted);margin-top:5px}.subhead{font-size:11px;color:var(--muted);font-weight:650;letter-spacing:.07em;margin:20px 2px 10px}.cardhead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.actionicon{width:34px;height:34px;background:#2b2631;border:1px solid #453b50;border-radius:11px;display:grid;place-items:center;color:var(--accent)}.actionicon svg{width:18px;height:18px}.acttitle{flex:1}.state{font:10px var(--mono);color:var(--gold);padding:5px 7px;border-radius:6px;border:1px solid #5e472d;background:#2c241b;white-space:nowrap}.state.verified{color:var(--green);border-color:#3b5a47;background:#202c24}.state.failed{color:var(--red);border-color:#59393b;background:#302022}.state.nochange,.state.rejected{color:var(--muted);border-color:var(--edge);background:var(--raised)}.actionbuttons{display:flex;gap:8px;margin-top:14px}.btn{display:flex;justify-content:center;align-items:center;gap:7px;border:1px solid #3b3a40;background:#28272c;padding:11px 13px;border-radius:12px;font-size:12px;font-weight:650;min-height:41px}.btn svg{width:16px;height:16px}.btn.primary{background:#e7d9ff;border-color:#e7d9ff;color:#201b29}.btn.full{width:100%}.actionbuttons .btn{flex:1}.evidence{background:#111113;border:1px solid var(--edge);border-radius:11px;padding:10px;margin-top:12px;font:11px/1.5 var(--mono);color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}.evidence .verified{color:var(--green)}.filter{display:flex;gap:6px;overflow:auto;margin-bottom:14px;scrollbar-width:none}.filter button{border:1px solid var(--edge);border-radius:9px;background:var(--panel);color:var(--muted);white-space:nowrap;padding:8px 10px;font-size:12px}.filter button.active{border-color:#67577a;background:#2a2533;color:#e2d6ff}.empty{padding:34px 15px;text-align:center;color:var(--muted);font-size:13px;line-height:1.5}.viewfinder{position:relative;min-height:210px;border:1px solid var(--edge);background:#161619;border-radius:20px;display:grid;place-items:center;overflow:hidden;margin-bottom:12px}.viewfinder img{width:100%;max-height:310px;object-fit:contain}.viewfinder .placeholder{text-align:center;color:var(--muted);padding:30px}.placeholder svg{width:34px;height:34px;color:var(--dim);margin-bottom:10px}.placeholder p{font-size:12px;line-height:1.5}.corner{position:absolute;width:19px;height:19px;border:1.5px solid #777182;pointer-events:none}.tl{left:13px;top:13px;border-right:0;border-bottom:0;border-radius:5px 0 0 0}.tr{right:13px;top:13px;border-left:0;border-bottom:0;border-radius:0 5px 0 0}.bl{left:13px;bottom:13px;border-right:0;border-top:0;border-radius:0 0 0 5px}.br{right:13px;bottom:13px;border-left:0;border-top:0;border-radius:0 0 5px 0}.sourceRow{display:flex;gap:8px;margin-bottom:14px}.sourceRow .btn{flex:1}.rowline{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-bottom:1px solid var(--edge)}.rowline:last-child{border-bottom:0;padding-bottom:2px}.rowline:first-child{padding-top:2px}.rowline strong{font-size:13px;display:block}.rowline small{color:var(--muted);display:block;margin-top:4px;line-height:1.4}.rowline>span:last-child{color:var(--muted);font-size:12px;text-align:right}.switch{width:41px;height:24px;padding:3px;border:1px solid #44424b;background:#2a292e;border-radius:30px;position:relative;flex:none}.switch:after{content:"";display:block;width:16px;height:16px;border-radius:50%;background:#aaa8af;transition:transform .2s,background .2s}.switch[aria-checked=true]{background:#4c4162;border-color:#6f5f8b}.switch[aria-checked=true]:after{transform:translateX(17px);background:#e3d7ff}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.metric{background:#141416;border:1px solid var(--edge);border-radius:12px;padding:12px}.metric small{color:var(--muted);display:block;font:10px var(--mono)}.metric b{font:21px var(--mono);font-weight:500;display:block;margin-top:7px}.metric .line{height:3px;border-radius:3px;background:#343139;margin-top:10px}.note{font-size:11px;color:var(--muted);line-height:1.5;margin-top:12px}.sheetback{position:absolute;inset:0;background:#0009;z-index:20;display:flex;align-items:flex-end;justify-content:center;backdrop-filter:blur(5px)}.sheet{width:100%;max-height:85%;overflow:auto;background:#1e1e22;border:1px solid #37353d;border-radius:25px 25px 0 0;padding:10px 18px 22px;animation:slide .24s cubic-bezier(.16,1,.3,1) both;box-shadow:0 -20px 50px #0006}.handle{height:4px;width:34px;background:#56535b;border-radius:6px;margin:0 auto 18px}.sheet h2{font-size:20px;letter-spacing:-.4px}.sheet .sheetdesc{color:var(--muted);font-size:12px;line-height:1.5;margin:6px 0 16px}.sheettitle{display:flex;align-items:center;justify-content:space-between}.effgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.eff{display:flex;flex-direction:column;align-items:flex-start;gap:7px;background:#26252a;border:1px solid #3b3941;border-radius:13px;padding:12px;text-align:left;min-height:95px}.eff[aria-pressed=true]{border-color:#a898d4;background:#322b3f}.eff strong{font-size:13px}.eff small{color:var(--muted);line-height:1.4}.meter{display:flex;gap:4px}.meter i{width:7px;height:7px;border-radius:2px;background:#4a4651}.meter i.on{background:var(--gold)}.eff[aria-pressed=true] .meter i.on{box-shadow:0 0 7px #efba7a70}.toast{position:absolute;bottom:83px;left:18px;right:18px;padding:12px 14px;background:#35313b;border:1px solid #564c64;color:#f6f0ff;z-index:40;border-radius:13px;font-size:12px;box-shadow:0 6px 20px #0007;animation:appear .2s}.voiceSheet{padding-bottom:30px}.voiceVisual{height:230px;position:relative;display:grid;place-items:center;overflow:hidden;background:#17161b;border:1px solid #302b37;border-radius:23px;margin:15px 0}.voiceVisual canvas{position:absolute;width:100%;height:100%}.voicecore{position:relative;width:78px;height:78px;border:1px solid #c8b5ff66;border-radius:50%;display:grid;place-items:center;background:#22202e;box-shadow:0 0 46px #8a73e82b;color:var(--accent);pointer-events:none}.voicecore svg{width:28px;height:28px}.voiceStatus{text-align:center;color:var(--muted);font-size:12px;min-height:18px}.voiceControls{display:flex;justify-content:center;gap:9px;margin-top:15px}.voiceControls .btn{flex:1}.floating{position:absolute;right:14px;bottom:86px;z-index:9;width:48px;height:48px;border:1px solid #6b5c83;background:#292335;border-radius:50%;display:grid;place-items:center;color:var(--accent);box-shadow:0 4px 20px #0008;touch-action:none}.floating svg{width:24px;height:24px}.modelrow{display:flex;align-items:center;gap:10px;margin-bottom:12px}.modelrow .mark{width:40px;height:40px}.modelrow p{margin-top:4px}.modelrow>div:nth-child(2){flex:1}.muted{color:var(--muted)} @keyframes slide{from{transform:translateY(30px);opacity:0}to{transform:translateY(0);opacity:1}}.reduced *, .reduced *:before,.reduced *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}@media(max-width:350px){.chip{font-size:10px;padding:6px}.controls{gap:4px}.round{width:31px;height:31px}.screen{padding:16px 13px}.top{padding:13px}.quick{padding:9px}.hero h1{font-size:27px}}
+
+/* a11y/touch/perf patches */
+.top{padding-top:calc(18px + env(safe-area-inset-top))}
+.iconbtn{width:44px;height:44px}
+.tiny,.round,.chip{position:relative}
+.tiny:before,.round:before,.chip:before,.switch:before{content:"";position:absolute;inset:-7px}
+.tiny:before{inset:-9px}.switch:before{inset:-10px -4px}
+.filter button{min-height:44px}
+.toast{bottom:calc(83px + env(safe-area-inset-bottom));pointer-events:none;opacity:0;transition:opacity .2s;animation:none}.toast.show{opacity:1}
+@keyframes beam{0%,100%{background-position:0% 50%;opacity:.8}50%{background-position:100% 50%;opacity:1}}
+.composer:focus-within:after{animation-iteration-count:2}.composer.busy:after{animation-iteration-count:infinite}
+#actionList:focus{outline:0}
+@media(max-height:500px) and (max-width:520px){.app:has(#prompt:focus) .nav{display:none}}
+.composer{transition:border-color .25s,box-shadow .3s}
+.composer:focus-within{box-shadow:0 0 0 1px #74688a55,0 12px 36px -20px #a894e3}
+.composer.busy{box-shadow:0 0 32px -18px #c9b6ff}
+.send:not(:disabled){box-shadow:0 0 16px -5px #e7d9ff99}
+.btn{transition:background .2s,border-color .2s,box-shadow .25s,transform .18s}
+.btn.primary:hover{background:#efe4ff;border-color:#efe4ff;box-shadow:0 0 22px -7px #e7d9ffaa}
+.state.verified{box-shadow:0 0 14px -6px #91d7ae}
+.card[data-state="running"]{border-color:#4b4060;box-shadow:0 0 26px -14px #a894e3}
+.card[data-state="verified"]{border-color:#33503f}
+.voiceVisual.live{border-color:#5f5180;box-shadow:inset 0 0 44px -20px #c9b6ff}
+.voicecore{transform:scale(var(--vs,1));transition:transform .1s ease-out,box-shadow .25s,border-color .3s,color .3s}
+.voiceVisual.live .voicecore{border-color:#f0bf8377;color:var(--gold);box-shadow:0 0 50px #f0bf8340}
+.toast.show{animation:noxtoast .28s cubic-bezier(.2,.9,.25,1.15)}
+@keyframes noxtoast{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+
+
+/* Voice input stays in the existing text composer. */
+.composer{isolation:isolate}
+.composer.dictating{padding-bottom:44px;border-color:#45414e;overflow:hidden}
+.composer.dictating:after{opacity:0}
+.dictationStatus{font-size:12px;color:var(--accent);padding:0 3px 3px}
+.composer.dictating textarea{min-height:42px;cursor:default}
+.composer.dictating .controls{position:relative;z-index:1;justify-content:flex-end;gap:6px}
+.composer.dictating .round{width:44px;height:44px;min-width:44px}
+#dictationStop{border-radius:50%;color:var(--text);background:#333136;border-color:#48434e}
+#dictationCancel{border-radius:50%;color:var(--muted)}
+#dictationWave{position:absolute;left:0;bottom:0;width:100%;height:42px;pointer-events:none;z-index:0;filter:drop-shadow(0 0 3px #b7a3ff44)}
+.reduced #dictationWave{filter:none}
+@media(prefers-reduced-motion:reduce){#dictationWave{filter:none}}
+
+
+.settingsScreen .card{margin-bottom:12px}
+.settingsScreen .modelrow{align-items:center}
+.settingsScreen .modelrow>div:nth-child(2){min-width:0;flex:1}
+.settingsScreen .modelrow p{white-space:pre-line;overflow-wrap:anywhere;font-size:12px;line-height:1.45}
+.settingsScreen .modelrow h3{font-size:15px}
+.settingsFold{border-top:1px solid var(--edge);margin-top:4px;padding-top:2px}
+.settingsFold summary,.settingsGroup summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;min-height:48px}
+.settingsFold summary::-webkit-details-marker,.settingsGroup summary::-webkit-details-marker{display:none}
+.settingsFold summary{font-size:13px;font-weight:650;color:var(--text)}
+.settingsFold summary>svg,.foldArrow{width:18px;height:18px;color:var(--muted);flex:none;transition:transform .18s}
+.settingsFold[open]>summary>svg,.settingsGroup[open]>summary>.foldArrow{transform:rotate(180deg)}
+.settingsTitle{display:flex;gap:12px;align-items:center;min-width:0}
+.settingsTitle>svg{width:24px;height:24px;color:var(--accent);flex:none}
+.settingsTitle>div{min-width:0}
+.settingsTitle h3{margin:0;font-size:15px}
+.settingsTitle small{font-size:11px;color:var(--muted);display:block;line-height:1.45;margin-top:3px}
+.settingsGroup[open]>summary{margin-bottom:10px}
+.fieldLabel{display:block;font-size:11px;color:var(--muted);margin:7px 0}
+.modelSelect{display:block;width:100%;min-height:46px;color:var(--text);background:var(--raised);border:1px solid var(--edge);border-radius:12px;padding:8px 12px;font:inherit;font-size:14px}
+.settingsScreen .rowline{gap:10px}
+.settingsScreen .rowline>div{min-width:0;flex:1}
+.settingsScreen .rowline small{line-height:1.4}
+.settingsScreen .rowline .btn{font-size:12px;min-height:44px;padding:8px 12px}
+.settingsScreen .btn.full{min-height:46px;margin-top:8px}
+.settingsPair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.settingsPair .btn{font-size:12px;min-height:44px;line-height:1.25;padding:8px 6px;white-space:normal}
+.smallNote{font-size:11px;color:var(--muted);line-height:1.5;margin:10px 0 0}
+#modelProgress{width:100%;height:6px;accent-color:var(--accent)}
+#modelProgressRow{margin-top:12px}
+.monitorCard .metrics{gap:8px}
+.monitorCard .metric{padding:12px 10px;min-width:0;min-height:88px;justify-content:flex-start;gap:5px}
+.monitorCard .metric b{font-size:19px;letter-spacing:-.6px;font-variant-numeric:tabular-nums;line-height:1.2}
+.monitorCard .metric small{font-size:10px;line-height:1.35}
+.monitorCard .metric .metricHint{color:var(--muted);text-transform:none;letter-spacing:0;white-space:normal;overflow-wrap:anywhere;font-family:var(--sans)}
+.monitorCard .line{height:4px;border-radius:6px;overflow:hidden;margin:2px 0 0;background:var(--edge)}
+.monitorCard .line i{display:block;width:0;height:100%;background:var(--accent);border-radius:6px;transition:width .3s ease}
+.monitorCard .compactLine{margin-top:10px;padding-bottom:0;font-size:12px}
+.monitorCard .compactLine span{color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.monitorCard .line i,.foldArrow,.settingsFold summary>svg{transition:none}}
+.reduced .monitorCard .line i,.reduced .foldArrow,.reduced .settingsFold summary>svg{transition:none}
+
+
+/* Shared graphite surfaces, restrained light and compact navigation. */
+:root{--bg:#101115;--panel:#191b21;--raised:#23262e;--edge:#343741;--muted:#b2b4c0;--accent:#c3b4ff}
+.top{padding:8px 16px;background:var(--bg)}
+.iconbtn{background:transparent;border-color:transparent;min-height:44px;min-width:44px}
+.hero{margin:22px 0 14px}.hero h1,.sectionhead h1{font-weight:580}
+.quickgrid{gap:0 14px}.quick{padding:8px 0;border:0;border-bottom:1px solid var(--edge);border-radius:0;background:transparent}
+.msg.user{background:#262833;border-color:transparent}.msgtext{line-height:1.55}
+.composer{background:linear-gradient(160deg,#262831,#1b1d23);border-radius:18px}
+.nav{padding:4px 10px calc(4px + env(safe-area-inset-bottom));background:var(--bg)}
+.nav button{flex-direction:row;justify-content:center;gap:6px;min-height:44px;font-size:11px}
+.nav button.active{background:#252531}.nav button.active:before{display:none}
+#actionList .card,.settingsGroup{border:0;border-bottom:1px solid var(--edge);border-radius:0;background:transparent;box-shadow:none;margin:0;padding:14px 2px}
+.settingsGroup summary{min-height:44px}.monitorCard summary{gap:8px}.monitorCard summary h3{flex:1}
+.monitorCard:not([open]) summary{margin-bottom:0}.metric{background:#191b21}
+.sheet .btn{border-radius:12px}.sheet{background:linear-gradient(160deg,#23252d,#17181e)}
+@media(prefers-reduced-motion:reduce){.msg,.composer:after{animation:none!important}}
+.scrollchat{touch-action:pan-y pinch-zoom} #historyAccess{min-width:44px;min-height:44px}
+.top{min-height:56px;gap:8px}.brand{min-width:0}.brand>div{min-width:0}.brandname{font-size:18px;letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#kernelStatus{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brandmeta{font-size:11px}.top .mark{background:transparent;border:0;box-shadow:none}.topright{flex-shrink:0}
+.composerArea{position:relative;z-index:3;padding:7px 12px}
+.composerArea>#attachmentChip,.composerArea>#chatStopCapture{margin-bottom:5px}
+.composer{display:flex;flex-direction:column;align-items:stretch;gap:0;min-height:96px;padding:0 7px 3px 8px;background:#272832;box-shadow:none;border-radius:21px;overflow:visible}
+.composer textarea{width:100%;min-width:0;min-height:52px;padding:12px 5px 5px;margin:0}
+.composer .controls{display:flex;align-items:center;gap:2px;padding:0;margin:0}
+.composer .round{width:44px;height:44px;min-width:44px;margin:0;border:0;background:transparent;display:grid;place-items:center}
+.composer #dictationMic,.composer .send{width:48px;min-width:48px}
+.composer .send{background:#c4b7ff;color:#191621}
+.composer .controls #dictationMic,.composer .controls #dictationStop{margin-inline-start:auto}
+#modelAccess,#effortAccess{height:44px;min-width:52px;padding:0 6px;gap:3px;color:var(--accent);background:var(--panel)}
+#modelAccess{max-width:min(25vw,110px)}
+#effortAccess{max-width:100px;background:#383247;border-color:#665a82;font-weight:600}
+#modelAccess span,#effortAccess span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#modelAccess svg,#effortAccess svg{flex:none;width:12px;height:12px}
+@media(max-width:380px){#modelAccess svg{display:none}}
+@media(max-width:340px){
+ .composerArea{padding-inline:8px}
+ #modelAccess,#effortAccess{max-width:65px;padding-inline:4px}
+ #modelAccess{max-width:72px}
+ #modelAccess svg,#effortAccess svg{display:none}
+}
+#chatMenu{position:relative}
+#chatMenu>summary{list-style:none;cursor:pointer;font-size:22px}
+#chatMenu>summary::-webkit-details-marker{display:none}
+.chatMenuItems{position:absolute;top:100%;right:0;z-index:6;display:grid;gap:4px;min-width:max-content;padding:8px;border:1px solid #41414c;border-radius:14px;background:#25252d}
+.chatMenuItems button{min-height:48px;justify-content:flex-start}
+#addFile svg{width:21px;height:21px}
+#attachmentChip{max-width:100%;min-height:44px}
+#attachmentLabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#editingBanner{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--accent);font-size:12px;padding-left:5px}
+#cancelEdit{min-height:44px}
+.nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding-inline:4px}
+.nav button{min-width:0;min-height:52px;flex-direction:column;gap:3px;padding:3px 1px;font-size:10.5px}
+.nav button svg{width:18px;height:18px}
+.msghead{display:flex;align-items:center;gap:3px}
+.msghead .who{margin-bottom:0}
+.msg.bot .msghead{justify-content:space-between;margin-bottom:7px;min-height:24px}
+.reply-time{color:var(--muted);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.reply-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.reply-actions button,.message-edit{display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;border:0;background:transparent;color:var(--accent)}
+.reply-actions button:before,.message-edit:before{content:none}
+.reply-code button{min-height:44px;padding:5px 10px;color:var(--accent)}
+.reply-actions button svg,.message-edit svg,.reply-code button svg{width:17px;height:17px}
+.reply-formatted{white-space:normal}
+.reply-formatted p{white-space:pre-wrap;margin:0 0 9px}
+.reply-formatted :last-child{margin-bottom:0}
+.reply-formatted h3,.reply-formatted h4,.reply-formatted h5{margin:15px 0 7px;line-height:1.3;white-space:pre-wrap}
+.reply-formatted h3{font-size:18px}
+.reply-formatted h4,.reply-formatted h5{font-size:16px}
+.reply-formatted > :first-child{margin-top:0}
+.reply-formatted ul,.reply-formatted ol{margin:5px 0 10px;padding-inline-start:23px}
+.reply-formatted li{margin:3px 0;white-space:pre-wrap}
+.reply-formatted code{font-family:var(--mono)}
+.reply-code .syntax-comment{color:#a4a9bb}
+.reply-code .syntax-keyword{color:#d1baff}
+.reply-code .syntax-string{color:#a9dfc1}
+.reply-code .syntax-number{color:#f7c995}
+.reply-code--prose pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.reply-code--prose code{font-family:var(--sans)}
+.reply-formatted p code,.reply-formatted li code{background:#2b2737;border-radius:4px;padding:1px 3px}
+.reply-code{min-width:0;max-width:100%;margin:9px 0 12px;background:#191920;border:1px solid var(--edge);border-radius:10px;overflow:hidden}
+.reply-code-head{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#24232d;padding:0 8px 0 12px;color:var(--muted);font-size:11px}
+.reply-code pre{white-space:pre;overflow-x:auto;margin:0;padding:10px 12px;font-size:12px;line-height:1.5;tab-size:4}
+#thinkingElapsed{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.settingsLink{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:64px;padding:12px 2px;background:transparent;color:var(--text);border:0;border-bottom:1px solid var(--edge);font:inherit;text-align:start;cursor:pointer}
+.settingsLink>.foldArrow{width:18px;height:18px;transform:rotate(-90deg)}
+.msg.user:has(>.message-edit){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;padding:2px 4px 2px 14px}
+.msg.user>.msgtext{grid-column:1;grid-row:1}
+.msg.user:has(>.message-edit)>.msgtext{padding:11px 3px 11px 0}
+.msg.user>.message-edit{grid-column:2;grid-row:1}
+.msg.user>.smallNote{grid-column:1/-1}
+.typing .nav{display:none}
+
+#effortSheet{align-items:flex-end;padding:0}
+#effortSheet>.sheet{width:100%;max-height:95%;overflow:auto;border-radius:22px 22px 0 0;padding:16px 20px}
+#effortSheet fieldset{border:0;padding:0;margin:12px 0}
+#effortSheet legend{font-size:14px;color:#bfbccc;margin-bottom:8px}
+#effortSheet label{display:flex;align-items:center;gap:10px;padding:8px;min-height:48px;border-bottom:1px solid #3c3b47;cursor:pointer}
+#effortSheet label:has(input:checked){background:#363146;border-radius:9px;color:#e3d9ff}
+#effortSheet input{accent-color:#c1b2ff}
+#effortChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#cancelChoice{margin-top:5px}
+#actionList .card{padding:14px;margin:9px 0;border:1px solid #32323d;border-radius:12px;background:#202128}
+#actionList .cardhead{align-items:flex-start}.acttitle{min-width:0;overflow-wrap:anywhere}
+.settingsGroup summary{min-height:48px}
+.settingsHeading{font-size:13px;color:#b8b5c5;margin:23px 0 3px}.sheet fieldset input{flex-shrink:0}
+</style></head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2.8 20 7.4v9.2L12 21.2l-8-4.6V7.4zM4 7.4l8 4.6 8-4.6M12 12v9.2M8 5.1l8 4.6v4.7"/></symbol><symbol id="i-chat" viewBox="0 0 24 24"><path d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-3.8-.8L3.5 21l1.5-4.6a8.5 8.5 0 1 1 15.5-4.9Z"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-act" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="#19191c"/><circle cx="16" cy="12" r="2" fill="#19191c"/><circle cx="10" cy="18" r="2" fill="#19191c"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3M9 22h6"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V4M5 11l7-7 7 7" stroke-width="2"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol><symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-13h-8z"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 16 12-12 4 4L8 20H4zM13 7l4 4"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 11a7 7 0 0 0-12-4L4 10m0 0V5m0 5h5m-4 3a7 7 0 0 0 12 4l3-3m0 0v5m0-5h-5"/></symbol><symbol id="i-branch" viewBox="0 0 24 24"><circle cx="7" cy="5" r="2"/><circle cx="7" cy="19" r="2"/><circle cx="17" cy="5" r="2"/><path d="M7 7v10m10-10v3a3 3 0 0 1-3 3H7"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 6-5 4 3 3-4 5 6"/></symbol><symbol id="i-screen" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol><symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/><rect x="10" y="10" width="4" height="4" rx=".5"/></symbol></defs></svg>
+<div class="app" id="app">
+<header class="top"><div class="brand"><button id="historyAccess" class="mark" aria-label="История диалогов"><svg><use href="#i-menu"/></svg></button><div><div class="brandname" id="pageTitle">N.O.X</div><div class="brandmeta"><span class="dot" id="kernelDot"></span><span id="kernelStatus">Локальное ядро · подключение</span></div></div></div><div class="topright"><details id="chatMenu"><summary class="iconbtn" aria-label="Управление чатом">⋯</summary><div class="chatMenuItems"><button class="btn" id="newChat">Новый чат</button><button class="btn" id="clearChat">Очистить чат</button></div></details></div></header>
+<main class="main">
+<section id="screen-chat" class="screen chat" aria-label="Чат"><div class="scrollchat" id="feed"><div id="welcome"><div class="hero"><h1>С чего <em>начнём?</em></h1><p>Спроси, покажи или поручи действие.</p></div><div class="quickgrid"><button class="quick" data-prompt="Покажи состояние системы"><svg><use href="#i-chip"/></svg><span>Статус системы</span></button><button class="quick" data-voice><svg><use href="#i-mic"/></svg><span>Голосовой режим</span></button></div></div><button class="btn full" id="chatOlder" hidden>Загрузить предыдущие сообщения</button><div id="messages" aria-live="polite"></div><div class="think" id="thinking" hidden><span class="thinkgrid"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i></span> <span id="thinkingLabel">Формирую ответ…</span><span id="thinkingElapsed" hidden></span> <button id="cancel" aria-label="Остановить" class="tiny"><svg><use href="#i-stop"/></svg></button></div></div>
+<div class="composerArea"><button class="tiny" id="attachmentChip" hidden style="margin:0 0 6px 3px"><img id="attachmentPreview" alt="" hidden style="width:36px;height:36px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:6px"><span id="attachmentLabel">Вложение · убрать</span></button><button class="tiny" id="chatStopCapture" hidden style="margin:0 0 6px 3px">Остановить захват</button><div class="composer" id="composer"><div id="editingBanner" hidden><span>Редактирование сообщения</span><button class="btn" id="cancelEdit">Отмена</button></div><div id="dictationStatus" class="dictationStatus" role="status" hidden>Слушаю…</div><textarea id="prompt" rows="1" placeholder="Сообщение…" aria-label="Сообщение"></textarea><div class="controls"><button class="round" id="addFile" aria-label="Прикрепить файл" title="Прикрепить файл"><svg aria-hidden="true"><use href="#i-plus"/></svg></button><button class="chip" id="modelAccess" aria-haspopup="dialog" aria-controls="effortSheet" aria-expanded="false" aria-label="Выбрать модель"><span>Модель</span><svg aria-hidden="true"><use href="#i-down"/></svg></button><button class="chip" id="effortAccess" aria-haspopup="dialog" aria-controls="effortSheet" aria-expanded="false" aria-label="Мышление: Авто"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span>Авто</span></button><button class="round" id="dictationMic" data-voice aria-label="Голос"><svg><use href="#i-mic"/></svg></button><button class="round" id="dictationStop" aria-label="Остановить диктовку" hidden><svg><use href="#i-stop"/></svg></button><button class="round" id="dictationCancel" aria-label="Отменить диктовку" hidden><svg><use href="#i-close"/></svg></button><button class="round send" id="send" aria-label="Отправить" disabled><svg><use href="#i-send"/></svg></button></div><canvas id="dictationWave" aria-hidden="true" hidden></canvas></div></div></section>
+
+<section id="screen-actions" class="screen" aria-label="Действия" hidden><div class="sectionhead"><div><h1>Действия</h1></div></div><div class="filter" id="filters"><button data-filter="all" class="active">Все</button><button data-filter="running">Выполняется</button><button data-filter="verified">Проверено</button><button data-filter="failed">Ошибки</button></div><div id="actionList" tabindex="-1"></div><button id="stopTask" class="btn full" style="margin-top:14px" disabled><svg><use href="#i-stop"/></svg>Остановить задачу</button><button id="grants" class="btn full" style="margin-top:8px"><svg><use href="#i-lock"/></svg>Разрешения агента</button></section>
+<section id="screen-settings" class="screen settingsScreen" aria-label="Настройки" hidden>
+<div class="sectionhead"><div><h1>Настройки</h1></div></div>
+
+<h2 class="settingsHeading">Ассистент</h2>
+<details class="card settingsGroup" id="chatGptSettings">
+ <summary><div class="settingsTitle"><svg><use href="#i-chat"/></svg><div><h3>ChatGPT</h3><small id="chatGptStatus">Локальная модель Нокс</small></div></div><svg class="foldArrow"><use href="#i-down"/></svg></summary>
+ <p class="smallNote" id="chatGptAccount" hidden></p>
+ <button class="btn full" id="chatGptSignIn">Войти через ChatGPT</button>
+ <div id="chatGptConfig" hidden>
+  <p class="smallNote" id="chatGptUsageStatus" role="status" hidden></p>
+  <button class="btn full" id="chatGptProbe">Проверить подключение</button>
+  <div class="settingsPair"><button class="btn" id="chatGptRefresh">Обновить модели</button><button class="btn" id="chatGptDisconnect">Отключить</button></div>
+ </div>
+</details>
+<div class="card modelCard">
+ <div class="modelrow"><div class="mark"><svg><use href="#i-chip"/></svg></div><div><h3 id="loadedModel">Модель не подключена</h3><p id="modelDetails">Подключение к ядру</p></div><span class="dot" id="modelReadyDot"></span></div>
+ <div id="localModelStorage" aria-label="Локальные модели"></div>
+ <button class="btn full" id="modelUnload" hidden>Выгрузить активную модель из ОЗУ</button>
+ <details class="settingsFold"><summary>Производительность и файлы <svg><use href="#i-down"/></svg></summary>
+  <div class="rowline"><div><strong>GPU-ускорение</strong><small id="gpuHint">Для следующего запуска модели</small></div><button class="switch" role="switch" id="gpuToggle" aria-label="GPU-ускорение" aria-checked="false"></button></div>
+  <div class="rowline"><div><strong>Анализ изображений</strong><small id="visionHint">Анализ изображений при запуске</small></div><button class="switch" role="switch" id="visionToggle" aria-label="Анализ изображений" aria-checked="false"></button></div>
+  <button class="btn primary full" id="modelLoad">Запустить модель</button>
+  <div id="modelProgressRow" hidden><progress id="modelProgress" max="100" value="0"></progress><p class="smallNote" id="modelProgressText">Загрузка</p><button class="btn full" id="modelCancel">Отменить загрузку</button></div>
+  <div class="settingsPair"><button class="btn" id="modelImport">Импорт файла</button><button class="btn" id="modelCatalog">Каталожная копия</button></div>
+  <p class="smallNote">Настройки ускорения применяются при запуске. Файлы ранее импортированных моделей сохраняются.</p>
+ </details>
+</div>
+
+
+
+<details class="card settingsGroup"><summary><div class="settingsTitle"><svg><use href="#i-mic"/></svg><div><h3>Голос и звук</h3><small>Диктовка, фоновый голос и Bluetooth</small></div></div><svg class="foldArrow"><use href="#i-down"/></svg></summary>
+ <div class="rowline"><div><strong>Фоновый голос</strong><small>Программный детектор имени «Нокс» · микрофон в фоне</small></div><button class="switch" role="switch" id="bgToggle" aria-label="Фоновый голос" aria-checked="false"></button></div>
+ <p class="smallNote">Голосовой запрос — голосовой ответ и текст. Текстовый запрос — только текст.</p>
+ <div class="rowline"><div><strong>Bluetooth-микрофон</strong><small id="micRoute">Вход выбирает Android</small></div><button class="switch" role="switch" id="btToggle" aria-label="Bluetooth-микрофон" aria-checked="false"></button></div>
+ <p class="smallNote">Включай только если нужен голосовой вызов: программный детектор использует микрофон в фоне. На разблокированном телефоне «Нокс» открывает голосовую панель и запускает диктовку. Ожидание имени приостанавливается, пока панель открыта. Аппаратный детектор пока недоступен.</p>
+</details>
+
+<details class="card settingsGroup"><summary><div class="settingsTitle"><svg><use href="#i-logo"/></svg><div><h3>Системный ассистент</h3><small id="assistantStatus">Проверка роли Android</small></div></div><svg class="foldArrow"><use href="#i-down"/></svg></summary>
+ <button class="btn full" id="systemAssistant">Выбрать ассистента Android</button>
+ <p class="smallNote">Системный жест сразу запускает прослушивание. Завершённая фраза отправляется Ноксу. Сам выбор ассистента не включает микрофон.</p>
+</details>
+
+<h2 class="settingsHeading">Устройство</h2>
+<details class="card monitorCard settingsGroup">
+ <summary class="cardhead"><h3>Ресурсы устройства</h3><span class="tag" id="metricsStatus">ОЖИДАНИЕ</span><svg class="foldArrow"><use href="#i-down"/></svg></summary>
+ <div class="metrics">
+  <div class="metric"><small>RAM телефона</small><b id="ramMetric">—</b><div class="line" role="presentation"><i id="ramBar"></i></div><small class="metricHint" id="ramHint">Доступная память Android</small></div>
+  <div class="metric"><small>CPU · N.O.X</small><b id="cpuMetric">—</b><div class="line"><i id="cpuBar"></i></div><small class="metricHint" id="cpuHint">Процесс, не весь телефон</small></div>
+  <div class="metric"><small>Память · N.O.X</small><b id="pssMetric">—</b><small class="metricHint">PSS процесса</small></div>
+  <div class="metric"><small>ТОК/С · чат</small><b id="decodeMetric">—</b><small class="metricHint" id="decodeHint">После ответа модели</small></div>
+  <div class="metric"><small>GPU / CPU</small><b id="backendMetric">—</b><small class="metricHint">Backend модели, не нагрузка</small></div>
+  <div class="metric"><small>Аккумулятор</small><b id="batteryMetric">—</b><div class="line"><i id="batteryBar"></i></div><small class="metricHint" id="batteryHint">Температура батареи</small></div>
+ </div>
+ <div class="rowline compactLine"><strong>Тепловое состояние</strong><span id="thermalMetric">—</span></div>
+ <p id="metricsNote" class="smallNote">Данные обновляются каждые 2 секунды на этом экране. Скорость — по завершённому ответу чата.</p>
+</details>
+<details class="card settingsGroup"><summary><div class="settingsTitle"><svg><use href="#i-lock"/></svg><div><h3>Разрешения агента</h3><small>Управление экраном и приложениями</small></div></div><svg class="foldArrow"><use href="#i-down"/></svg></summary>
+ <div class="rowline"><div><strong>Управление экраном</strong><small id="accessibilityStatus">Проверка разрешения</small></div><button class="btn" id="accessibilityPermission">Android</button></div>
+ <div class="rowline"><div><strong>Плавающее окно действий</strong><small id="overlayStatus">Проверка разрешения</small></div><button class="btn" id="overlayPermission">Android</button></div>
+ <button class="btn full" id="settingsGrants">Разрешения по приложениям</button>
+ <p class="smallNote">Неизвестные и критические действия требуют подтверждения. Разрешения выдаются в Android и не включаются автоматически.</p>
+</details>
+
+<details class="card settingsGroup"><summary><div class="settingsTitle"><svg><use href="#i-settings"/></svg><div><h3>Интернет-поиск</h3><small>Википедия и Brave Search</small></div></div><svg class="foldArrow"><use href="#i-down"/></svg></summary>
+ <button class="btn full" id="searchSettings">Настроить ключ поиска</button>
+ <p class="smallNote">Без ключа поиск ограничен Википедией. Погода по названному городу — Open-Meteo; команда «открой погоду» открывает приложение Samsung после разблокировки. Геолокация не запрашивается.</p>
+</details>
+<details class="card settingsGroup"><summary><div class="settingsTitle"><svg><use href="#i-settings"/></svg><div><h3>Внешний вид</h3><small>Движение и плавающая кнопка</small></div></div><svg class="foldArrow"><use href="#i-down"/></svg></summary>
+ <div class="rowline"><div><strong>Плавающий ассистент</strong><small>Кнопка внутри приложения</small></div><button class="switch" role="switch" aria-label="Плавающий ассистент" id="floatToggle" aria-checked="false"></button></div>
+ <div class="rowline"><div><strong>Уменьшить движение</strong><small>Отключить декоративную анимацию</small></div><button class="switch" role="switch" aria-label="Уменьшить движение" id="reduceToggle" aria-checked="false"></button></div>
+</details>
+
+<details class="card settingsGroup" id="visionDiagnostics"><summary><div class="settingsTitle"><svg><use href="#i-eye"/></svg><div><h3>Зрение и захват экрана</h3><small>Расширенная диагностика</small></div></div><svg class="foldArrow"><use href="#i-down"/></svg></summary><div class="viewfinder" id="viewfinder"><div class="placeholder" id="visionEmpty"><svg><use href="#i-eye"/></svg><p>Источник не выбран.<br>Добавь изображение для предпросмотра.</p></div><img id="preview" alt="Выбранное изображение" hidden><i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i></div><div class="sourceRow"><button class="btn primary" id="chooseImage"><svg><use href="#i-image"/></svg>Изображение</button><button class="btn" id="screenCapture"><svg><use href="#i-screen"/></svg>Экран</button></div><div class="card"><div class="cardhead"><h3>Состояние источника</h3><span class="tag" id="visionState">НЕТ ДАННЫХ</span></div><div class="rowline"><strong>Размер изображения</strong><span id="imageDims">—</span></div><div class="rowline"><strong>Модель анализа</strong><span id="visionModel">—</span></div><div class="rowline"><strong>Захват экрана Android</strong><span id="captureState">Выключен</span></div><button class="btn full" id="analyze" disabled style="margin-top:13px"><svg><use href="#i-eye"/></svg>Анализировать</button><button class="btn full" id="removeImage" hidden style="margin-top:8px">Убрать изображение</button><div id="perceptionText" class="evidence" hidden></div><button class="btn full" id="reviewScreen" hidden style="margin-top:8px">Обсудить увиденное и услышанное</button></div><div class="note">Изображения и захват обрабатываются локально. Захват экрана и звука выбранного приложения начинается только после разрешения Android; остановить его можно из чата или уведомления.</div></details>
+<h2 class="settingsHeading">Обслуживание</h2>
+<details class="card settingsGroup"><summary><div class="settingsTitle"><svg><use href="#i-act"/></svg><div><h3>Диагностика</h3><small>Сравнительный тест и журнал</small></div></div><svg class="foldArrow"><use href="#i-down"/></svg></summary>
+ <button class="btn full" id="benchmarkStart">Сравнительный тест модели</button>
+ <button class="btn full" id="nanoProbe">Проверить Gemini Nano (AICore)</button>
+ <div class="settingsPair"><button class="btn" id="benchmarkLog">Журнал тестов</button><button class="btn" id="benchmarkShare">Поделиться</button></div>
+ <div class="settingsPair"><button class="btn" id="agentTraceLog">Журнал агента</button><button class="btn" id="agentTraceShare">Поделиться</button></div>
+ <p class="smallNote">Тест запускается после подтверждения. Журнал остаётся локальным, пока ты сам не выберешь способ отправки.</p>
+</details>
+<div class="note">N.O.X · локальный ассистент</div>
+</section>
+<section id="screen-connectors" class="screen settingsScreen" aria-label="Коннекторы" hidden>
+ <div class="sectionhead"><div><h1>Коннекторы</h1></div></div>
+ <button class="settingsLink" id="phoneMcpSettings">
+  <span class="settingsTitle"><svg aria-hidden="true"><use href="#i-screen"/></svg><span><strong>NOX Phone MCP</strong><small id="phoneMcpStatus">Не настроено</small></span></span>
+  <svg class="foldArrow" aria-hidden="true"><use href="#i-down"/></svg>
+ </button>
+ <button class="settingsLink" id="githubSettings">
+  <span class="settingsTitle"><svg aria-hidden="true"><use href="#i-branch"/></svg><span><strong>GitHub</strong><small id="githubStatus">Не настроено</small></span></span>
+  <svg class="foldArrow" aria-hidden="true"><use href="#i-down"/></svg>
+ </button>
+ <button class="settingsLink" id="customConnectorSettings">
+  <span class="settingsTitle"><svg aria-hidden="true"><use href="#i-plus"/></svg><span><strong>Пользовательские</strong><small id="customConnectorStatus">Не настроено</small></span></span>
+  <svg class="foldArrow" aria-hidden="true"><use href="#i-down"/></svg>
+ </button>
+</section>
+</main>
+<nav class="nav" aria-label="Навигация"><button data-tab="chat" class="active" aria-current="page"><svg><use href="#i-chat"/></svg>Чат</button><button data-tab="actions"><svg><use href="#i-act"/></svg>Действия<span id="navCount" class="count" hidden></span></button><button data-tab="connectors"><svg><use href="#i-chip"/></svg>Коннекторы</button><button data-tab="settings"><svg><use href="#i-settings"/></svg>Настройки</button></nav>
+<button class="floating" id="floating" aria-label="Открыть голосовой режим" hidden><svg><use href="#i-logo"/></svg></button>
+<div class="sheetback" id="effortSheet" hidden><section class="sheet" role="dialog" aria-modal="true" aria-labelledby="modelChoiceTitle"><h2 id="modelChoiceTitle">Выбор модели</h2>
+<div id="modelChoiceField"><label class="fieldLabel" for="activeModelChoice">Модель</label>
+<select class="modelSelect" id="activeModelChoice"></select></div>
+<fieldset id="effortChoices"><legend>Глубина мышления</legend></fieldset>
+<p class="smallNote" id="chatGptUsage" hidden>Запросы передаются в ChatGPT и учитываются в лимитах тарифа.</p>
+<p class="smallNote" id="chatGptModelStatus" role="status" hidden></p>
+<button class="btn full" id="chatGptSetup">Подключить ChatGPT</button>
+<button class="btn full" id="chatGptRetry" hidden>Обновить список моделей</button>
+<button class="btn primary full matrixDone" id="applyChoice">Готово</button>
+<button class="btn full" id="cancelChoice">Отмена</button></section></div>
+<div class="toast" id="toast" role="status" aria-atomic="true"></div>
+</div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), qa=(s,r=document)=>[...r.querySelectorAll(s)], icon=n=>`<svg aria-hidden="true"><use href="#i-${n}"/></svg>`, text=(e,t)=>e.textContent=t;
+const S={tab:'chat',effort:0,vision:false,context:0,filter:'all',actions:[],busy:false,run:0,seq:0};
+const MODELS=['Gemma 4 E2B','Qwen 3.5 2B','Qwen 3.5 4B'];
+const E=[['Авто','Выбор по сложности',2],['Быстро','Короткий ответ',1],['Стандарт','Баланс скорости',3],['Глубоко','Сложные задачи',4]];
+const statusNames={waiting_network:'Ждёт сеть',paused_locked:'Ждёт разблокировки',interrupted:'Прервано',uncertain:'Нужна проверка',stopped:'Отменено',proposed:'Ожидает',running:'Выполняется',verified:'Проверено',nochange:'Без изменений',failed:'Ошибка',rejected:'Отклонено'};
+let lastDraw=0,toastTimer, runTimer, imgURL, audioCtx, mediaStream, analyzer, raf, micRequest=0;
+function toast(s){const t=$('toast');text(t,s);t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.classList.remove('show');text(t,'')},3200)}
+function updatePageTitle(){text($('pageTitle'),S.tab==='chat'?(nativeState?.chatTitle||'N.O.X'):'N.O.X')}
+function tab(t){if(!['chat','actions','connectors','settings'].includes(t))t='chat';S.tab=t;updatePageTitle();$('chatMenu').open=false;$('historyAccess').hidden=$('chatMenu').hidden=t!=='chat';qa('.screen').forEach(e=>e.hidden=e.id!==`screen-${t}`);qa('[data-tab]').forEach(e=>{e.classList.toggle('active',e.dataset.tab===t);if(e.dataset.tab===t)e.setAttribute('aria-current','page');else e.removeAttribute('aria-current')});positionFloat()}
+function positionFloat(){const b=$('floating');if(!b.style.top){const n=document.querySelector('.nav').offsetHeight,c=S.tab==='chat'?document.querySelector('.composerArea').offsetHeight:0;b.style.bottom=(n+c+14)+'px'}}
+qa('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));qa('[data-go]').forEach(b=>b.onclick=()=>tab(b.dataset.go));
+const CLOUD_EFFORT_LABELS={auto:'Авто',none:'Без размышления',minimal:'Минимально',low:'Быстро',medium:'Стандарт',high:'Глубоко',xhigh:'Очень глубоко',max:'Максимально'};
+const QWEN_EFFORTS=[{value:0,label:'Авто'},{value:1,label:'Без размышления'},{value:3,label:'С размышлением'}];
+const localChoices=MODELS.map((name,model)=>({provider:'local',model,name,value:'local:'+model}));
+let modelOptions=localChoices,modelCatalogKey='',draftModel=null,effortKey='',pickerKind='model',choiceOpener=null;
+const setInert=value=>qa('.top,.main,.nav,#floating').forEach(element=>element.inert=value);
+function activeModelValue(st){
+ return st?.activeCloud?'gpt:'+st.chatGptSelected:'local:'+(st?.modelIndex??0);
+}
+function activeOption(st=nativeState){
+ return modelOptions.find(option=>option.value===activeModelValue(st));
+}
+function isQwen(option){return option?.provider==='local'&&(option.model===1||option.model===2)}
+function choicesFor(model){
+ if(model.provider==='local')return isQwen(model)?QWEN_EFFORTS:E.map(([label],value)=>({value,label}));
+ const advertised=[...new Set(model.efforts||[])];
+ return (advertised.length?advertised:['auto']).map(value=>({value,label:Object.hasOwn(CLOUD_EFFORT_LABELS,value)?CLOUD_EFFORT_LABELS[value]:value}));
+}
+function savedEffort(option,st=nativeState){
+ if(option?.provider==='local')return isQwen(option)&&st?.effort===2?3:(st?.effort??0);
+ return option?.model===st?.chatGptSelected?(st?.chatGptEffort||'auto'):'auto';
+}
+function activeEffortLabel(){
+ const option=activeOption(), value=savedEffort(option);
+ if(option?.provider==='local')return choicesFor(option).find(choice=>choice.value===value)?.label||'Авто';
+ if(!option)return 'Авто';
+ return CLOUD_EFFORT_LABELS[value]||
+   (typeof value==='string'&&value!=='auto'?'Другой режим':'Авто');
+}
+function updatePickerButtons(){
+ const busy=S.busy||!!pendingSend||!!choicePending;
+ const active=activeOption();
+ $('modelAccess').disabled=!nativeState||busy;
+ $('effortAccess').disabled=!nativeState||busy||!active||
+   (active.provider==='gpt'&&!!nativeState?.chatGptBusy);
+ $('activeModelChoice').disabled=busy;
+ const effortValid=pickerKind!=='effort'||(draftModel&&choicesFor(draftModel).some(item=>item.value===draftModel.effort));
+ $('applyChoice').disabled=busy||!draftModel||!effortValid||
+   (draftModel.provider==='gpt'&&!!nativeState?.chatGptBusy);
+ qa('#effortChoices input').forEach(input=>input.disabled=busy);
+}
+function renderEfforts(){
+ const field=$('effortChoices');
+ field.hidden=pickerKind!=='effort'||!draftModel;
+ $('chatGptUsage').hidden=pickerKind!=='model'||draftModel?.provider!=='gpt';
+ const choices=field.hidden?[]:choicesFor(draftModel);
+ const key=JSON.stringify(choices);
+ if(effortKey!==key){
+   effortKey=key;
+   qa('label',field).forEach(label=>label.remove());
+   choices.forEach(({label,value})=>{
+     const row=document.createElement('label'), input=document.createElement('input');
+     input.type='radio';input.name='effortChoices';input.value=value;
+     input.onchange=()=>{if(draftModel){draftModel={...draftModel,effort:value};updatePickerButtons()}};
+     row.append(input,document.createTextNode(label));field.append(row);
+   });
+ }
+ qa('input',field).forEach(input=>input.checked=input.value===String(draftModel?.effort));
+ updatePickerButtons();
+}
+function chooseDraft(option){
+ if(!option){draftModel=null;renderEfforts();return}
+ const effort=draftModel?.value===option.value?draftModel.effort:savedEffort(option);
+ draftModel={...option,effort};
+ renderEfforts();
+}
+function renderCloudPickerStatus(st){
+ const connected=!!st.chatGptConnected;
+ const modelPicker=pickerKind==='model';
+ const cloudAvailable=modelOptions.some(option=>option.provider==='gpt');
+ $('chatGptSetup').hidden=!modelPicker||connected;
+ $('chatGptRetry').hidden=!modelPicker||!connected||!!st.chatGptModels?.length;
+ $('chatGptRetry').disabled=!!st.chatGptBusy||!!st.busy;
+ $('chatGptModelStatus').hidden=!modelPicker||!connected||cloudAvailable;
+ text($('chatGptModelStatus'),st.chatGptStatus||'Запрашиваю модели ChatGPT…');
+}
+function renderModelPicker(st){
+ const models=st.chatGptConnected?(st.chatGptModels||[]):[];
+ const key=JSON.stringify(models);
+ const select=$('activeModelChoice');
+ if(key!==modelCatalogKey){
+   modelCatalogKey=key;
+   const cloudChoices=models.map(({id,name,efforts})=>({provider:'gpt',model:id,name,value:'gpt:'+id,efforts}));
+   modelOptions=[...localChoices,...cloudChoices];
+   const empty=new Option('Выбери модель','');
+   empty.disabled=true;
+   select.replaceChildren(empty,...modelOptions.map(option=>new Option(option.name,option.value)));
+   if(!$('effortSheet').hidden){
+     const option=modelOptions.find(item=>item.value===draftModel?.value);
+     select.value=option?.value||'';
+     chooseDraft(option);
+   }
+ }
+ const modelName=activeOption(st)?.name||
+   (st.activeCloud?(models.find(item=>item.id===st.chatGptSelected)?.name||'ChatGPT'):'Модель');
+ const effort=activeEffortLabel();
+ text($('modelAccess').querySelector('span'),modelName);
+ $('modelAccess').setAttribute('aria-label','Выбрать модель: '+modelName);
+ $('modelAccess').title=modelName;
+ text($('effortAccess').querySelector('span'),effort);
+ $('effortAccess').setAttribute('aria-label','Мышление: '+effort);
+ renderCloudPickerStatus(st);
+ updatePickerButtons();
+}
+function openModelChoice(kind){
+ pickerKind=kind;
+ choiceOpener=document.activeElement;
+ $('prompt').blur();
+ draftModel=null;
+ const select=$('activeModelChoice'), active=activeOption();
+ select.value=active?.value||'';
+ $('effortSheet').hidden=false;
+ $('modelChoiceField').hidden=kind!=='model';
+ text($('modelChoiceTitle'),kind==='model'?'Выбор модели':'Мышление');
+ $(kind==='model'?'modelAccess':'effortAccess').setAttribute('aria-expanded','true');
+ chooseDraft(active);
+ renderCloudPickerStatus(nativeState||{});
+ setInert(true);
+ if(kind==='model')select.focus();
+ else ($('effortChoices').querySelector('input:checked')||$('effortChoices').querySelector('input'))?.focus();
+}
+function closeModelChoice(apply){
+ const model=draftModel;
+ draftModel=null;
+ $('effortSheet').hidden=true;
+ $('modelAccess').setAttribute('aria-expanded','false');
+ $('effortAccess').setAttribute('aria-expanded','false');
+ setInert(false);
+ if(choiceOpener?.offsetWidth)choiceOpener.focus();
+ else if(S.tab==='chat')$('modelAccess').focus();
+ choiceOpener=null;
+ if(apply&&model)commitChoice(model);
+}
+$('activeModelChoice').onchange=event=>chooseDraft(modelOptions.find(item=>item.value===event.target.value));
+$('modelAccess').onclick=()=>openModelChoice('model');
+$('effortAccess').onclick=()=>openModelChoice('effort');
+$('chatGptSetup').onclick=()=>{closeModelChoice(false);tab('settings');const settings=$('chatGptSettings');settings.open=true;settings.scrollIntoView({block:'nearest'});$('chatGptSignIn').focus()};
+$('chatGptRetry').onclick=()=>request('chatgpt_models');
+$('applyChoice').onclick=()=>closeModelChoice(true);
+$('cancelChoice').onclick=()=>closeModelChoice(false);
+$('effortSheet').onclick=event=>{if(event.target===$('effortSheet'))closeModelChoice(false)};
+
+let nativePort=null,nativeState=null,choicePending=null,pendingSend=null,editPending=false,editing=null,historyKey='',partialNode=null,lastVoiceLevel=0,voiceOpen=false;
+function request(op,args={}){
+ if(!nativePort){toast('Ядро подключается…');return false}
+ try{nativePort.postMessage(JSON.stringify({op,...args}));return true}catch{toast('Связь с ядром потеряна');return false}
+}
+function commitChoice(choice){
+ const st=nativeState;
+ const local=choice.provider==='local';
+ const active=choice.value===activeModelValue(st);
+ if(active&&(!local||st.loaded)&&savedEffort(choice,st)===choice.effort)return;
+ const op=local?'choice':'chatgpt_choice';
+ if(request(op,{model:choice.model,effort:choice.effort}))choicePending=op;
+ updateInput();
+}
+function scrollChat(){$('feed').scrollTop=$('feed').scrollHeight}
+const elapsedFormat=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1});
+let generationClock=null,generationTicker=null,partialRaw='';
+const deferredFormatting=new Map();
+function elapsedLabel(ms){
+ if(!Number.isFinite(ms)||ms<0)return '';
+ const seconds=Math.round(ms/100)/10;
+ if(seconds<60)return elapsedFormat.format(seconds)+' с';
+ const rounded=Math.floor(seconds);
+ return Math.floor(rounded/60)+' мин '+rounded%60+' с';
+}
+function responseTime(label,ms,completed){
+ const value=elapsedLabel(ms);
+ label.hidden=!value;
+ text(label,value?(completed?'За ':'')+value:'');
+}
+function paintGenerationClock(){
+ const elapsed=generationClock?generationClock.elapsed+(performance.now()-generationClock.anchor):null;
+ const time=partialNode?.querySelector('.reply-time');
+ if(time)responseTime(time,elapsed,false);
+ responseTime($('thinkingElapsed'),time?null:elapsed,false);
+}
+function renderGeneration(st){
+ $('thinking').hidden=!st.generating;
+ $('cancel').disabled=!st.generating;
+ if(!st.generating){
+   clearInterval(generationTicker);generationTicker=null;generationClock=null;
+   paintGenerationClock();
+   return;
+ }
+ const step=typeof st.agentStep==='string'?st.agentStep.trim():'';
+ text($('thinkingLabel'),st.agentRunning?(step||'Выполняю поручение…'):'Формирую ответ…');
+ if(Number.isFinite(st.elapsedMs)&&st.elapsedMs>=0){
+   const now=performance.now();
+   const same=generationClock?.chatId===st.chatId;
+   const previous=same?generationClock.elapsed+now-generationClock.anchor:0;
+   generationClock={chatId:st.chatId,elapsed:Math.max(previous,st.elapsedMs),anchor:now};
+   if(generationTicker===null)generationTicker=setInterval(paintGenerationClock,130);
+ }else if(generationClock?.chatId!==st.chatId){
+   clearInterval(generationTicker);generationTicker=null;generationClock=null;
+ }
+ paintGenerationClock();
+}
+function fenceStart(line){
+ return /^ {0,3}(`{3,}|~{3,})([^\r\n]*)$/.exec(line);
+}
+function fenceEnd(line,fence){
+ const close=fenceStart(line);
+ return close&&close[1][0]===fence[0]&&close[1].length>=fence.length&&!close[2].trim();
+}
+function visibleReply(source,streaming=false){
+ const tail=source.slice(source.lastIndexOf('<'));
+ const possibleTag=streaming&&tail.startsWith('<')&&!tail.includes('>')&&
+   ['<think','<analysis','<reasoning'].some(tag=>tag.startsWith(tail.toLowerCase())||tail.toLowerCase().startsWith(tag+' '));
+ if(!possibleTag&&!/<\/?(?:think|analysis|reasoning)\b/i.test(source))return source;
+ const visible=[];
+ let fence=null,reason=null,removed=false;
+ const lines=source.split('\n');
+ for(const [index,line] of lines.entries()){
+   if(fence){
+     visible.push(line);
+     if(fenceEnd(line,fence))fence=null;
+     continue;
+   }
+   const opener=!reason&&fenceStart(line);
+   if(opener){fence=opener[1];visible.push(line);continue}
+   const body=possibleTag&&index===lines.length-1?line.slice(0,line.lastIndexOf('<')):line;
+   const tags=/<(\/?)(think|analysis|reasoning)(?:\s[^<>]*)?>/gi;
+   let offset=0,part='';
+   for(const match of body.matchAll(tags)){
+     if(!reason)part+=body.slice(offset,match.index);
+     const name=match[2].toLowerCase();
+     if(!match[1]&&!reason){reason=name;removed=true}
+     else if(match[1]&&reason===name)reason=null;
+     offset=match.index+match[0].length;
+   }
+   if(!reason)part+=body.slice(offset);
+   if(part||!reason)visible.push(part);
+ }
+ const result=visible.join('\n');
+ return removed?result.trimStart():result;
+}
+function inlineReply(parent,value){
+ const tokens=/`([^`\n]+)`|\*\*([^*\n]+)\*\*/g;
+ let offset=0;
+ for(const match of value.matchAll(tokens)){
+   parent.append(document.createTextNode(value.slice(offset,match.index)));
+   const tag=document.createElement(match[1]!==undefined?'code':'strong');
+   text(tag,match[1]??match[2]);
+   parent.append(tag);
+   offset=match.index+match[0].length;
+ }
+ parent.append(document.createTextNode(value.slice(offset)));
+}
+function highlightReplyCode(node,value,language){
+ if(!/^(js|javascript|ts|typescript|json|python|py|sh|bash|kt|kotlin|java|go|rust|rs|sql|c|cpp|cs)$/i.test(language)||value.length>12000){text(node,value);return}
+ const tokens=/(\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b(const|let|var|function|return|class|def|import|from|for|while|if|else|elif|new|async|await|true|false|null|None|True|False|fun|val|when|try|catch|throw|select|where|join)\b|(\b(?:0[xX][\da-fA-F]+|\d+(?:\.\d+)?)\b)/gi;
+ let offset=0;
+ for(const match of value.matchAll(tokens)){
+   node.append(document.createTextNode(value.slice(offset,match.index)));
+   const span=document.createElement('span');
+   span.className=match[1]?'syntax-comment':match[2]?'syntax-string':match[3]?'syntax-keyword':'syntax-number';
+   text(span,match[0]);node.append(span);offset=match.index+match[0].length;
+ }
+ node.append(document.createTextNode(value.slice(offset)));
+}
+function codeCard(language,value){
+ const card=document.createElement('section');
+ const prose=/^(text|txt|plain)$/i.test(language);
+ card.className=prose?'reply-code reply-code--prose':'reply-code';
+ const header=document.createElement('div');
+ header.className='reply-code-head';
+ const label=document.createElement('span');
+ text(label,prose?'Готовый текст':(language||'Текст'));
+ const copy=document.createElement('button');
+ copy.className='tiny';
+ copy.innerHTML=icon('copy');
+ copy.append(document.createTextNode(' Копировать блок'));
+ copy.onclick=()=>{
+   if(value.length>64000){toast('Блок слишком большой. Скопируй ответ целиком.');return}
+   if(value)request('copy',{text:value});
+ };
+ copy.disabled=!value;
+ const pre=document.createElement('pre'), code=document.createElement('code');
+ highlightReplyCode(code,value,language);pre.append(code);header.append(label,copy);card.append(header,pre);
+ return card;
+}
+function formatReply(body,source){
+ body.classList.add('reply-formatted');
+ const content=document.createDocumentFragment(), lines=source.replace(/\r\n?/g,'\n').split('\n');
+ let list=null,paragraph=[];
+ function flushParagraph(){
+   if(!paragraph.length)return;
+   const block=document.createElement('p');
+   inlineReply(block,paragraph.join('\n'));content.append(block);paragraph=[];
+ }
+ for(let i=0;i<lines.length;i++){
+   const line=lines[i], fence=fenceStart(line);
+   const heading=/^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(line);
+   const item=/^ {0,3}(?:([-+*])|(\d{1,9})[.)])[ \t]+(.*)$/.exec(line);
+   if(!line.trim()||fence||heading||item)flushParagraph();
+   if(!item)list=null;
+   if(!line.trim())continue;
+   if(fence){
+     const language=fence[2].trim().split(/\s+/,1)[0];
+     const code=[];
+     for(i++;i<lines.length&&!fenceEnd(lines[i],fence[1]);i++)code.push(lines[i]);
+     content.append(codeCard(/^[\w+#.-]{1,30}$/.test(language)?language:'',code.join('\n')));
+   }else if(heading){
+     const tag=document.createElement('h'+Math.min(5,heading[1].length+2));
+     inlineReply(tag,heading[2].replace(/[ \t]+#+[ \t]*$/,''));
+     content.append(tag);
+   }else if(item){
+     const tag=item[2]?'ol':'ul';
+     if(!list||list.localName!==tag){list=document.createElement(tag);content.append(list)}
+     const li=document.createElement('li');
+     if(item[2])li.value=Number(item[2]);
+     inlineReply(li,item[3]);list.append(li);
+   }else paragraph.push(line);
+ }
+ flushParagraph();
+ body.replaceChildren(content);
+}
+function selectionIn(body){
+ const selection=getSelection();
+ return !!selection&&!selection.isCollapsed&&(body.contains(selection.anchorNode)||body.contains(selection.focusNode));
+}
+function messageButton(glyph,label,action,changesChat=false){
+ const button=document.createElement('button');
+ button.type='button';
+ button.className=changesChat?'tiny branchAction':'tiny';
+ button.title=label;
+ button.setAttribute('aria-label',label);
+ button.innerHTML=icon(glyph);
+ button.onclick=()=>{
+   if(changesChat&&(!nativeState||S.busy||voiceOpen||pendingSend||choicePending||editing))return;
+   if(changesChat&&hasAttachment()){toast('Сначала убери вложение');return}
+   action(button);
+ };
+ return button;
+}
+function hasAttachment(st=nativeState){return !!(st?.attached||st?.attachmentName)}
+function startInlineEdit(id,value,button){
+ const input=$('prompt');
+ editing={id,button,draft:{text:input.value,dictated:dictatedDraft}};
+ input.value=value;
+ dictatedDraft=null;
+ updateInput();
+ input.focus();
+ input.setSelectionRange(input.value.length,input.value.length);
+}
+function cancelInlineEdit(restoreFocus=false){
+ if(!editing)return;
+ const {button,draft}=editing;
+ editing=null;
+ $('prompt').value=draft.text;
+ dictatedDraft=draft.dictated;
+ updateInput();
+ if(restoreFocus&&button.isConnected)button.focus();
+}
+function addMsg(role,value,state='complete',id='',kind='other',elapsedMs=null,existing=null){
+ const article=existing||document.createElement('article');
+ article.className='msg '+role;
+ const body=existing?.querySelector('.msgtext')||document.createElement('div');
+ body.className='msgtext';
+ if(role==='bot'){
+   if(!existing){
+     const header=document.createElement('div'), who=document.createElement('div');
+     const time=document.createElement('span');
+     header.className='msghead';who.className='who';time.className='reply-time';time.hidden=true;
+     who.innerHTML='<span class="mini-mark">'+icon('logo')+'</span>N.O.X';
+     header.append(who,time);article.append(header);
+   }
+   responseTime(article.querySelector('.reply-time'),elapsedMs,true);
+ }
+ if(role==='user'||state==='streaming')text(body,value);
+ else{
+   const answer=visibleReply(value);
+   if(existing&&selectionIn(body))deferredFormatting.set(body,answer);
+   else formatReply(body,answer);
+ }
+ if(!existing)article.append(body);
+ if(state==='stopped'||state==='error'){
+   const note=document.createElement('div');
+   note.className='smallNote';
+   text(note,state==='stopped'?'Ответ прерван':'Ошибка · ответ не завершён');
+   article.append(note);
+ }
+ if(role==='bot'&&state==='complete'&&id){
+   const footer=document.createElement('div');
+   footer.className='reply-actions';
+   footer.append(messageButton('copy','Копировать',()=>request('copy_reply',{message:id})));
+   if(kind==='chat')footer.append(messageButton('refresh','Новый ответ',()=>request('chat_regenerate',{message:id}),true));
+   footer.append(messageButton('branch','Начать ветвь',()=>request('chat_branch',{message:id}),true));
+   article.append(footer);
+ }
+ if(role==='user'&&state==='complete'&&id){
+   const edit=messageButton('edit','Изменить сообщение',button=>startInlineEdit(id,value,button),true);
+   edit.classList.add('message-edit');
+   article.append(edit);
+ }
+ if(!existing)$('messages').append(article);
+ return article;
+}
+let renderedChatId='',renderedTurns=[];
+const drafts=new Map();
+function renderPartial(raw,nearBottom){
+ partialRaw=raw;
+ const value=visibleReply(raw,true);
+ if(!value.trim()){
+   if(partialNode){partialNode.remove();partialNode=null}
+   paintGenerationClock();
+   return;
+ }
+ if(!partialNode)partialNode=addMsg('bot',value,'streaming');
+ else{
+   const body=partialNode.querySelector('.msgtext'), node=body.firstChild;
+   if(node?.data===value)return;
+   if(node?.nodeType===Node.TEXT_NODE&&value.startsWith(node.data))node.appendData(value.slice(node.length));
+   else text(body,value);
+ }
+ $('welcome').hidden=true;
+ paintGenerationClock();
+ if(nearBottom)scrollChat();
+}
+function restoreChatDraft(nextId){
+ if(nextId===renderedChatId)return;
+ const field=$('prompt');
+ if(renderedChatId){
+   const previous=editing?.draft||{text:field.value,dictated:dictatedDraft};
+   if(previous.text)drafts.set(renderedChatId,previous);
+   else drafts.delete(renderedChatId);
+ }
+ if(editing){editing=null;editPending=false;pendingSend=null}
+ const draft=drafts.get(nextId);
+ field.value=draft?.text||'';
+ dictatedDraft=draft?.dictated||null;
+}
+function renderChat(st){
+ const turns=st.turns||[],partial=st.partial||'',feed=$('feed');
+ const nearBottom=feed.scrollHeight-feed.clientHeight-feed.scrollTop<100;
+ const sameChat=renderedChatId===(st.chatId||'');
+ restoreChatDraft(st.chatId||'');
+ const key=JSON.stringify([st.chatId,turns]);
+ if(key!==historyKey){
+   const oldHeight=feed.scrollHeight,oldTop=feed.scrollTop;
+   const samePrefix=sameChat&&renderedTurns.length<=turns.length&&renderedTurns.every((t,i)=>t.id===turns[i].id&&t.state===turns[i].state&&t.kind===turns[i].kind&&t.text===turns[i].text&&t.elapsedMs===turns[i].elapsedMs);
+   const loadedOlder=sameChat&&renderedTurns.length>0&&turns.length>renderedTurns.length&&turns[turns.length-1].id===renderedTurns[renderedTurns.length-1].id;
+   historyKey=key;
+   const next=samePrefix?turns.slice(renderedTurns.length):turns;
+   const selectedReply=samePrefix&&next.length===1&&!next[0].user&&partialNode&&selectionIn(partialNode.querySelector('.msgtext'))?partialNode:null;
+   if(partialNode&&!selectedReply)partialNode.remove();
+   partialNode=null;partialRaw='';
+   if(!samePrefix)$('messages').replaceChildren();
+   next.forEach(t=>addMsg(t.user?'user':'bot',t.text,t.state,t.id,t.kind,t.elapsedMs,selectedReply));
+   renderedTurns=turns;renderedChatId=st.chatId||'';
+   if(loadedOlder)feed.scrollTop=oldTop+feed.scrollHeight-oldHeight;
+   else if(!sameChat||nearBottom||(samePrefix&&turns.length>0&&turns[turns.length-1].user))scrollChat();
+ }
+ renderPartial(partial,nearBottom);
+ updatePageTitle();
+ $('chatOlder').hidden=!(st.chatCount>turns.length);$('chatOlder').disabled=!!st.busy;
+ $('newChat').disabled=$('clearChat').disabled=$('historyAccess').disabled=!!st.busy;
+ $('welcome').hidden=!!(turns.length||partialNode);
+ renderGeneration(st);
+}
+function updateInput(){
+ updatePickerButtons();
+ document.querySelector('.composer').classList.toggle('busy',!!S.busy);
+ $('editingBanner').hidden=!editing;
+ $('cancelEdit').disabled=editPending;
+ $('addFile').disabled=!nativeState||S.busy||!!pendingSend||!!editing;
+ $('dictationMic').disabled=S.busy||!!pendingSend||!!choicePending||!!editing;
+ $('send').setAttribute('aria-label',editing?'Отправить исправление':'Отправить');
+ $('send').disabled=!nativeState||S.busy||!!pendingSend||!!choicePending||voiceOpen||!$('prompt').value.trim();
+ qa('.branchAction').forEach(button=>button.disabled=S.busy||!!pendingSend||!!choicePending||!!editing||voiceOpen);
+ $('prompt').style.height='auto';$('prompt').style.height=Math.min(100,$('prompt').scrollHeight)+'px';positionFloat()
+}
+let dictatedDraft=null;
+$('prompt').addEventListener('input',()=>{dictatedDraft=null;updateInput()});
+$('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(pointer:fine)').matches){e.preventDefault();send()}});
+function send(v){
+ if(editing&&v!=null){toast('Сначала заверши редактирование');return}
+ const value=(v??$('prompt').value).trim();
+ if(!value||S.busy||pendingSend||choicePending||voiceOpen)return;
+ if(value.length>2000){toast('Команда слишком длинная');return}
+ const op=editing?'chat_edit':'send';
+ const args=editing?{message:editing.id,text:value}:{text:value,agent:false,voice:v==null&&dictatedDraft===value};
+ if(request(op,args)){pendingSend=value;editPending=!!editing;tab('chat');updateInput()}
+}
+$('send').onclick=()=>send();$('cancel').onclick=()=>request('cancel');
+$('cancelEdit').onclick=()=>cancelInlineEdit(true);
+function changeDialog(op){
+ if(S.tab!=='chat'||voiceOpen||pendingSend||choicePending||S.busy)return;
+ $('chatMenu').open=false;
+ if(editing){toast('Сначала заверши или отмени редактирование');return}
+ if(hasAttachment()){toast('Сначала убери вложение');return}
+ $('prompt').blur();
+ request(op);
+}
+$('newChat').onclick=()=>changeDialog('new_chat');
+$('clearChat').onclick=()=>changeDialog('clear');
+const openHistory = () => changeDialog('chat_history');
+$('historyAccess').onclick = openHistory;
+const chatViewport = $('screen-chat');
+let swipeStart = null;
+chatViewport.addEventListener('touchstart', event => {
+  swipeStart = null;
+  if (event.touches.length !== 1 || event.target.closest('button,input,textarea,select,summary,.composerArea')) return;
+  const touch = event.touches[0];
+  const inset = touch.clientX - chatViewport.getBoundingClientRect().left;
+  if (inset >= 32 && inset <= 68) swipeStart = {x: touch.clientX, y: touch.clientY, id: touch.identifier};
+}, {passive:true});
+chatViewport.addEventListener('touchmove', event => {
+  if (!swipeStart) return;
+  const touch = event.touches[0];
+  if (event.touches.length !== 1 || Math.abs(touch.clientY - swipeStart.y) > 32) swipeStart = null;
+}, {passive:true});
+chatViewport.addEventListener('touchcancel', () => { swipeStart = null; });
+chatViewport.addEventListener('touchend', event => {
+  const start = swipeStart;
+  swipeStart = null;
+  if (!start || event.touches.length) return;
+  const touch = event.changedTouches[0];
+  if (touch.identifier === start.id && touch.clientX - start.x >= 64 && Math.abs(touch.clientY - start.y) <= 32) openHistory();
+}, {passive:true});$('chatOlder').onclick=()=>request('chat_older');
+qa('[data-prompt]').forEach(b=>b.onclick=()=>send(b.dataset.prompt));
+function renderActions(){
+ const list=$('actionList');list.replaceChildren();const arr=S.actions.filter(a=>S.filter==='all'||a.state===S.filter);
+ $('navCount').hidden=!nativeState?.generating;
+ if(!arr.length){const d=document.createElement('div');d.className='empty';text(d,S.filter==='all'?'В этом сеансе пока нет действий.':'Нет действий с таким статусом.');list.append(d)}
+ arr.slice().reverse().forEach(a=>{const c=document.createElement('article');c.className='card';c.dataset.state=a.state;
+ const head=document.createElement('div');head.className='cardhead';const i=document.createElement('div');i.className='actionicon';i.innerHTML=icon('act');const body=document.createElement('div');body.className='acttitle';const h=document.createElement('h3');text(h,a.title);const p=document.createElement('p');text(p,a.detail);body.append(h,p);
+ const badge=document.createElement('span');badge.className='state '+a.state;text(badge,a.state==='event'?'Событие':(statusNames[a.state]||'Событие'));head.append(i,body,badge);c.append(head);
+ if(a.canResume){
+   const resume=document.createElement('button');
+   resume.className='btn full';
+   resume.textContent='Возобновить';
+   resume.disabled=S.busy;
+   resume.onclick=()=>request('resume_task',{task:a.id});
+   c.append(resume);
+ }
+ list.append(c)})
+}
+qa('[data-filter]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.filter;qa('[data-filter]').forEach(e=>{e.classList.toggle('active',e===b);e.setAttribute('aria-pressed',String(e===b))});renderActions()});
+function sw(id,v){$(id).setAttribute('aria-checked',String(!!v))}
+function toggleSetting(id,op){$(id).onclick=()=>request(op,{enabled:$(id).getAttribute('aria-checked')!=='true'})}
+toggleSetting('visionToggle','model_vision');toggleSetting('gpuToggle','model_gpu');
+for(const [id,op] of Object.entries({modelLoad:'model_load',modelImport:'model_import',modelCatalog:'model_catalog',modelUnload:'model_unload',
+ modelCancel:'model_cancel',systemAssistant:'system_assistant',overlayPermission:'overlay_permission',
+ accessibilityPermission:'accessibility_permission',settingsGrants:'grants',phoneMcpSettings:'phone_mcp_settings',
+ githubSettings:'github_settings',customConnectorSettings:'custom_connector_settings',
+ searchSettings:'search_settings',benchmarkStart:'benchmark',
+ benchmarkLog:'benchmark_log',benchmarkShare:'benchmark_share',agentTraceLog:'agent_trace_log',agentTraceShare:'agent_trace_share',nanoProbe:'nano_probe'}))$(id).onclick=()=>request(op);
+$('bgToggle').onclick=()=>request('background');
+$('btToggle').onclick=()=>request('bluetooth');
+toggleSetting('floatToggle','float_button');
+toggleSetting('reduceToggle','reduce_motion');
+let metricExpiry=0;
+const validMetric=n=>typeof n==='number'&&Number.isFinite(n);
+const gib=n=>validMetric(n)?(n/1073741824).toFixed(1)+' ГиБ':'—';
+const mib=n=>validMetric(n)?Math.round(n/1048576)+' МиБ':'—';
+function bar(id,v){$(id).style.width=validMetric(v)?Math.max(0,Math.min(100,v))+'%':'0%'}
+function resetDeviceMetrics(){
+ clearTimeout(metricExpiry);metricExpiry=0;
+ text($('metricsStatus'),'ОЖИДАНИЕ');
+ for(const id of ['ramMetric','cpuMetric','pssMetric','batteryMetric','thermalMetric'])text($(id),'—');
+ text($('ramHint'),'Доступная память Android');text($('cpuHint'),'Процесс, не весь телефон');
+ text($('batteryHint'),'Температура батареи');
+ for(const id of ['ramBar','cpuBar','batteryBar'])bar(id,null);
+}
+function renderMetrics(st){
+ if(S.tab!=='settings'||document.hidden)return;
+ clearTimeout(metricExpiry);
+ const total=st.ramTotal,available=st.ramAvailable;
+ const ramOK=validMetric(total)&&total>0&&validMetric(available)&&available>=0&&available<=total;
+ const used=ramOK?total-available:null;
+ text($('ramMetric'),ramOK?gib(used):'—');
+ text($('ramHint'),ramOK?'из '+gib(total)+' · доступно '+gib(available):'Память недоступна');
+ bar('ramBar',ramOK?used/total*100:null);
+ const cpu=validMetric(st.cpuPercent)&&st.cpuPercent>=0&&st.cpuPercent<=100?st.cpuPercent:null;
+ text($('cpuMetric'),cpu===null?'—':cpu.toFixed(1)+'%');
+ text($('cpuHint'),validMetric(st.cpuCores)?'Доля мощности '+st.cpuCores+' ядер':'Процесс N.O.X');
+ bar('cpuBar',cpu);
+ text($('pssMetric'),mib(st.processPss));
+ const battery=validMetric(st.batteryPercent)?st.batteryPercent:null;
+ text($('batteryMetric'),battery===null?'—':Math.round(battery)+'%');
+ bar('batteryBar',battery);
+ text($('batteryHint'),validMetric(st.batteryTemperature)?st.batteryTemperature.toFixed(1)+' °C · батарея':'Температура недоступна');
+ const thermal=['Норма','Слабый','Умеренный','Сильный','Критический','Аварийный','Отключение'];
+ text($('thermalMetric'),thermal[st.thermalStatus]||'Недоступно');
+ text($('metricsStatus'),ramOK||cpu!==null||validMetric(st.processPss)||battery!==null?'ОБНОВЛЕНО':'НЕТ ДАННЫХ');
+ metricExpiry=setTimeout(()=>{if(S.tab==='settings')resetDeviceMetrics()},6500);
+}
+$('chatGptSignIn').onclick=()=>request('chatgpt_sign_in');
+$('chatGptRefresh').onclick=()=>request('chatgpt_models');
+$('chatGptProbe').onclick=()=>request('chatgpt_probe');
+$('chatGptDisconnect').onclick=()=>request('chatgpt_disconnect');
+function renderChatGpt(st){
+ const connected=!!st.chatGptConnected,busy=!!(st.chatGptBusy||st.busy);
+ text($('chatGptStatus'),st.chatGptStatus||(connected?'Аккаунт подключён':'Вход и доступ к ChatGPT Plan'));
+ text($('chatGptAccount'),st.chatGptAccount||'');
+ $('chatGptAccount').hidden=!connected||!st.chatGptAccount;
+ $('chatGptConfig').hidden=!connected;
+ $('chatGptSignIn').hidden=connected;
+ const models=st.chatGptModels||[];
+ $('chatGptUsageStatus').hidden=!st.chatGptUsageStatus;
+ text($('chatGptUsageStatus'),st.chatGptUsageStatus||'');
+ for(const id of ['chatGptSignIn','chatGptRefresh','chatGptDisconnect'])$(id).disabled=busy;
+ $('chatGptProbe').disabled=busy||!models.length;
+}
+let modelStorageKey='';
+function renderModelStorage(st){
+ const items=Array.isArray(st.localModelFiles)?st.localModelFiles:[];
+ const key=JSON.stringify([items,!!st.busy]);
+ if(key!==modelStorageKey){
+  modelStorageKey=key;
+  const rows=MODELS.map((name,model)=>{
+   const item=items.find(it=>it.model===model);
+   const row=document.createElement('div');row.className='rowline';
+   const info=document.createElement('div');
+   const title=document.createElement('strong');title.textContent=name;
+   const detail=document.createElement('small');
+   const exists=!!item&&item.count>0;
+   detail.textContent=exists?(item.bytes/1e9).toFixed(2)+' ГБ · локальные файлы':'Не скачана';
+   info.append(title,detail);row.append(info);
+   if(exists){
+    const button=document.createElement('button');button.className='btn';
+    button.textContent='Удалить';button.setAttribute('aria-label','Удалить '+name);
+    button.disabled=!!st.busy;button.onclick=()=>request('model_delete',{model});
+    row.append(button);
+   }
+   return row;
+  });
+  $('localModelStorage').replaceChildren(...rows);
+ }
+ $('modelUnload').hidden=!st.loaded;
+ $('modelUnload').disabled=!!st.busy;
+}
+function renderSettings(st){
+ renderModelStorage(st);
+ renderChatGpt(st);
+ const busy=!!st.busy;
+ const selected=Number.isInteger(st.selectedModel)?st.selectedModel:st.modelIndex;
+ sw('gpuToggle',st.selectedGpu);sw('visionToggle',st.selectedVision);
+ $('gpuToggle').disabled=busy||!st.gpuSupported;$('visionToggle').disabled=busy||!st.visionSupported;
+ text($('gpuHint'),st.gpuSupported?'Для следующего запуска модели':'Эта модель работает только на CPU');
+ text($('visionHint'),st.visionSupported?'Анализ изображений при запуске':'Эта модель не поддерживает изображения');
+ const name=MODELS[selected]||'модель';
+ const size=validMetric(st.modelSizeBytes)?' · '+(st.modelSizeBytes/1e9).toFixed(2)+' ГБ':'';
+ text($('modelLoad'),st.modelAvailable?'Запустить '+name:'Скачать и запустить'+size);
+ for(const id of ['modelLoad','modelImport','modelCatalog','benchmarkStart','nanoProbe'])$(id).disabled=busy;
+ const dl=validMetric(st.downloadProgress);
+ $('modelProgressRow').hidden=!dl;
+ if(dl){$('modelProgress').value=Math.min(100,Math.max(0,st.downloadProgress));text($('modelProgressText'),'Загрузка '+Math.round(st.downloadProgress)+'%')}
+ $('modelReadyDot').classList.toggle('green',!!st.loaded&&!busy);
+ text($('assistantStatus'),st.assistantActive?'Нокс выбран в Android':'Не выбран в Android');
+ text($('systemAssistant'),st.assistantActive?'Настройки ассистента Android':'Выбрать Нокс в Android');
+ text($('overlayStatus'),st.overlayAllowed?'Разрешено':'Не разрешено');
+ text($('accessibilityStatus'),st.accessibilityAllowed?'Разрешено':'Не разрешено');
+ text($('phoneMcpStatus'),st.phoneMcpStatus||'Не настроено');
+ text($('githubStatus'),st.githubStatus||'Не настроено');
+ text($('customConnectorStatus'),st.customConnectorStatus||'Не настроено');
+ sw('reduceToggle',st.reduceMotion);$('app').classList.toggle('reduced',!!st.reduceMotion);
+ sw('floatToggle',st.floatButton);$('floating').hidden=!st.floatButton;positionFloat();
+ text($('backendMetric'),st.loaded&&typeof st.loadedGpu==='boolean'?(st.loadedGpu?'GPU':'CPU'):'—');
+ const rate=validMetric(st.decodeRate)&&st.decodeRate>0?st.decodeRate:null;
+ text($('decodeMetric'),rate===null?'—':rate.toFixed(1));
+ text($('decodeHint'),rate===null?'После ответа чата':(validMetric(st.decodeTokens)?st.decodeTokens+' токенов · ':'')+'последний ответ');
+ let notes=['RAM и CPU обновляются каждые 2 секунды; загрузка GPU недоступна через стандартный Android API.'];
+ if(validMetric(st.elapsedMs))notes.push('Последний запрос: '+(st.elapsedMs/1000).toFixed(1)+' с.');
+ if(validMetric(st.firstTokenMs))notes.push('Первый токен: '+(st.firstTokenMs/1000).toFixed(2)+' с.');
+ text($('metricsNote'),notes.join(' '));
+}
+$('grants').onclick=()=>request('grants');$('stopTask').onclick=()=>request('cancel');
+$('chooseImage').onclick=()=>{if(request('pick_image'))tab('chat')};
+$('addFile').onclick=()=>request('pick_file');
+$('chatStopCapture').onclick=()=>{if(nativeState?.perception)request('perception')};
+$('screenCapture').onclick=()=>request('perception');$('analyze').onclick=()=>{if(request('analyze'))tab('chat')};
+$('removeImage').onclick=$('attachmentChip').onclick=()=>request('remove_image');
+$('reviewScreen').onclick=()=>{if(request('review'))tab('chat')};
+let imageKey='';
+function renderImage(st){
+ if(st.imageKey!==imageKey){imageKey=st.imageKey||'';for(const id of ['preview','attachmentPreview']){$(id).removeAttribute('src');$(id).hidden=true}$('visionEmpty').hidden=false;text($('imageDims'),'—')}
+ text($('visionState'),st.attached?'ФАЙЛ ЗАГРУЖЕН':st.perception?'ЗАХВАТ':'НЕТ ДАННЫХ');
+ text($('visionModel'),st.vision?st.modelName:st.loaded?'Не поддерживается':'Модель не загружена');text($('captureState'),st.perception?'Активен':'Выключен');
+ const attached=hasAttachment(st);
+ $('analyze').disabled=!st.attached||!st.vision||st.busy;$('removeImage').hidden=!attached;$('attachmentChip').hidden=!attached;
+ if(!st.attached||!imageKey)$('attachmentPreview').hidden=true;
+ text($('attachmentLabel'),st.attachmentName?st.attachmentName+' · убрать':'Изображение прикреплено · убрать');
+ $('attachmentChip').title=st.attachmentName||'Убрать вложение';
+ $('screenCapture').lastChild.textContent=st.perception?' Остановить':' Экран';$('chatStopCapture').hidden=!st.perception;
+ $('perceptionText').hidden=!st.perception;text($('perceptionText'),st.perceptionText||'');$('reviewScreen').hidden=!st.perception;$('reviewScreen').disabled=st.busy||!st.vision;
+}
+let voicePhase='idle',voiceSession=null,voiceDraft='',voicePartial='',voiceSmooth=0,voiceBurst=0,voiceFrame=0;
+function joinedVoice(t){return [voiceDraft.trimEnd(),String(t||'').trim()].filter(Boolean).join(' ').slice(0,2000)}
+function voiceReduced(){return $('app').classList.contains('reduced')||matchMedia('(prefers-reduced-motion: reduce)').matches}
+function updateVoiceUI(){
+ const active=voiceOpen;
+ $('composer').classList.toggle('dictating',active);
+ $('dictationStatus').hidden=!active;
+ text($('dictationStatus'),voicePhase==='starting'?'Подключаю микрофон…':voicePhase==='processing'?'Обработка речи…':'Слушаю…');
+ $('prompt').readOnly=active;
+ $('dictationMic').hidden=active;
+ $('dictationStop').hidden=!active||voicePhase==='processing';
+ $('dictationStop').disabled=voiceSession==null;
+ $('dictationCancel').hidden=!active;
+ $('send').hidden=active;
+ $('modelAccess').hidden=active;$('effortAccess').hidden=active;$('addFile').hidden=active;
+ $('dictationWave').hidden=!active;
+ updateInput();
+ if(active)drawVoice();
+}
+function beginVoiceUi(){
+ voiceDraft=$('prompt').value;voicePartial='';voiceSession=null;voicePhase='starting';voiceOpen=true;
+ voiceSmooth=lastVoiceLevel=voiceBurst=0;$('prompt').blur();
+ updateVoiceUI();
+}
+function openVoice(){
+ if(voiceOpen||S.busy||pendingSend||choicePending||editing||!nativeState)return;
+ if(S.tab!=='chat')tab('chat');
+ beginVoiceUi();
+ if(!request('voice_open')||!request('voice_start'))closeVoice(true,false);
+}
+qa('[data-voice]').forEach(b=>b.onclick=openVoice);
+function closeVoice(cancelled=true,notify=true){
+ if(!voiceOpen)return;
+ voiceOpen=false;voicePhase='idle';voiceSession=null;
+ cancelAnimationFrame(voiceFrame);voiceFrame=0;lastVoiceLevel=voiceSmooth=voiceBurst=0;
+ if(cancelled){$('prompt').value=voiceDraft;dictatedDraft=null}
+ if(notify)request('voice_close');
+ updateVoiceUI();
+}
+$('dictationCancel').onclick=()=>closeVoice(true);
+$('dictationStop').onclick=()=>{
+ if(voiceSession==null||voicePhase==='processing'||!voiceOpen)return;
+ voicePhase='processing';updateVoiceUI();
+ if(!request('voice_stop'))closeVoice(true,false);
+};
+function receiveVoice(st){
+ if(!voiceOpen)return;
+ const id=st.dictationSession;
+ if(id==null){if(voiceSession!=null)closeVoice(true,false);return}
+ if(voiceSession==null)voiceSession=id;
+ if(voiceSession!==id){closeVoice(true,false);return}
+ if(st.dictationActive){
+  if(voicePhase!=='processing')voicePhase=st.status==='Слушаю…'?'listening':'starting';
+  const p=String(st.recognized||'');
+  if(p!==voicePartial){if(p)voiceBurst=performance.now();voicePartial=p;$('prompt').value=joinedVoice(p)}
+  updateVoiceUI();return;
+ }
+ $('prompt').value=joinedVoice(st.dictationResult||'');
+ dictatedDraft=st.dictationResult?$('prompt').value.trim():null;
+ if(!st.dictationResult&&st.status)toast(st.status);
+ closeVoice(false);
+}
+function drawVoice(){
+ if(!voiceOpen||document.hidden)return;
+ const reduced=voiceReduced(),c=$('dictationWave'),r=c.getBoundingClientRect();
+ if(!r.width||!r.height)return;
+ const ratio=Math.min(1.5,devicePixelRatio||1),w=Math.round(r.width*ratio),h=Math.round(r.height*ratio);
+ if(c.width!==w||c.height!==h){c.width=w;c.height=h}
+ const ctx=c.getContext('2d');if(!ctx)return;
+ ctx.clearRect(0,0,w,h);
+ const now=performance.now(),t=reduced?0:now/330;
+ const target=voicePhase==='listening'?Math.max(0,Math.min(1,lastVoiceLevel)):0;
+ voiceSmooth=reduced?target:voiceSmooth+(target-voiceSmooth)*(target>voiceSmooth?.82:.30);
+ const cols=Math.max(24,Math.min(80,Math.floor(r.width/4.5)));
+ for(let i=0;i<cols;i++){
+  const u=i/(cols-1),env=Math.pow(Math.sin(u*Math.PI),1.7);
+  const count=Math.max(0,Math.min(11,Math.floor(env*voiceSmooth*(.78+.22*Math.sin(i*.24+t))*11)));
+  ctx.fillStyle='hsl('+((310-u*268+360)%360)+' 64% 72%)';
+  for(let j=0;j<=count;j++){
+   ctx.globalAlpha=(.24+.76*voiceSmooth)*(1-j*.04);
+   ctx.beginPath();ctx.arc((i+.5)*w/cols,h-(2.6+j*3.4)*ratio,1.05*ratio,0,Math.PI*2);ctx.fill()
+  }
+ }
+ const age=(now-voiceBurst)/700;
+ if(!reduced&&voiceBurst&&age>=0&&age<1){
+  for(let i=0;i<17;i++){ctx.fillStyle='hsl('+((300-i*17+360)%360)+' 64% 76%)';ctx.globalAlpha=(1-age)*.68;ctx.beginPath();ctx.arc(w*(.22+i*.033)+Math.sin(i+t)*7*ratio,h-age*h,.9*ratio,0,Math.PI*2);ctx.fill()}
+ }
+ ctx.globalAlpha=1;
+ if(!reduced&&!voiceFrame)voiceFrame=requestAnimationFrame(()=>{voiceFrame=0;drawVoice()});
+}
+function enterAssistantChat(notifyNative){
+ if(!$('effortSheet').hidden)closeModelChoice(false);
+ if(voiceOpen)closeVoice(true,notifyNative);
+ cancelInlineEdit();
+ tab('chat');
+}
+function receive(st){
+ if(st.type==='assistant_show_chat'){enterAssistantChat(false);return}
+ if(st.type==='assistant_listen'){enterAssistantChat(false);beginVoiceUi();return}
+ if(st.type==='assistant_voice_cancel'){if(voiceOpen)closeVoice(true,false);return}
+ if(st.type==='draft'){
+   if(typeof st.text!=='string'||!st.text.trim())return;
+   enterAssistantChat(true);
+   dictatedDraft=null;const old=$('prompt').value.trimEnd();$('prompt').value=[old,st.text.trim()].filter(Boolean).join('\n');
+   updateInput();return
+ }
+ if(st.type==='ack'){
+   if((st.op==='voice_start'||st.op==='voice_open')&&!st.ok&&voiceOpen)closeVoice(true);
+   if(st.op==='send'&&!editPending){if(st.ok&&$('prompt').value.trim()===pendingSend){$('prompt').value='';dictatedDraft=null}pendingSend=null}
+   if(st.op==='chat_edit'&&editPending){
+     editPending=false;pendingSend=null;
+     if(st.ok)cancelInlineEdit();
+   }
+   if(st.op===choicePending){choicePending=null;updatePickerButtons()}
+   if(st.message)toast(st.message);updateInput();return
+ }
+ if(st.type==='image'){
+   if(st.key!==imageKey)return;const p=$('preview');
+   p.onload=()=>{p.hidden=false;$('visionEmpty').hidden=true;text($('imageDims'),p.naturalWidth+' × '+p.naturalHeight)};
+   p.onerror=()=>{p.hidden=true;$('visionEmpty').hidden=false};p.src='data:image/jpeg;base64,'+st.data;const thumb=$('attachmentPreview');if(nativeState?.attached){thumb.onload=()=>{thumb.hidden=false};thumb.onerror=()=>{thumb.hidden=true};thumb.src=p.src}return
+ }
+ if(st.type==='level'){lastVoiceLevel=st.value||0;if(voiceOpen)drawVoice(false);return}
+ if(st.type==='metrics'){renderMetrics(st);return}
+ if(st.type==='partial'){
+   if(nativeState?.generating&&st.chatId===renderedChatId&&typeof st.text==='string'&&st.text){
+     if(!st.text.startsWith(partialRaw))return;
+     const feed=$('feed');
+     renderPartial(st.text,feed.scrollHeight-feed.clientHeight-feed.scrollTop<100);
+   }
+   return;
+ }
+ if(st.type!=='state')return;
+ nativeState=st;S.busy=!!st.busy;S.vision=!!st.vision;
+ renderModelPicker(st);
+ text($('kernelStatus'),st.status||'Локальное ядро');$('kernelDot').classList.toggle('green',!!st.connected&&!st.busy);
+ text($('loadedModel'),st.modelName);text($('modelDetails'),st.modelDetails);
+ renderSettings(st);
+ sw('bgToggle',st.background);sw('btToggle',st.bluetooth);text($('micRoute'),st.micRoute||'Вход выбирает Android');
+ receiveVoice(st);
+ $('stopTask').hidden=!st.generating;
+ $('stopTask').disabled=!st.generating;
+ $('btToggle').disabled=S.busy;
+ renderChat(st);renderImage(st);
+ const actionsKey=JSON.stringify([st.tasks,st.events,st.busy]);if(actionsKey!==S.eventsKey||S.oldGenerating!==st.generating){
+   S.eventsKey=actionsKey;S.oldGenerating=st.generating;S.actions=(st.tasks||[]).map(task=>({id:task.id,title:task.title,detail:task.detail,state:task.state,canResume:task.canResume}));
+   if(!S.actions.length)S.actions=(st.events||[]).map(e=>{
+    const verified=/finish_verified=true|launch_verified=true|outcome=Verified(?:\b|$)/.test(e),failed=/finish_verified=false|finish=unsupported_goal|outcome=(?:Rejected|Unverified|Failed|Denied)/.test(e);
+    return {title:verified?'Подтверждённый результат':failed?'Результат не подтверждён':'Событие агента',detail:e,state:verified?'verified':failed?'failed':st.generating?'running':'event'}
+   });renderActions()}
+ updateInput();
+}
+window.addEventListener('message',e=>{if(nativePort||e.data!=='nox-init'||e.ports.length!==1)return;nativePort=e.ports[0];nativePort.onmessage=m=>{try{receive(JSON.parse(m.data))}catch{toast('Ошибка данных ядра')}};nativePort.start?.();request('ready')});
+window.noxBack=()=>{const menu=document.querySelector('#chatMenu[open]');if(menu){menu.open=false;return true}if(voiceOpen){closeVoice(true);return true}if(!$('effortSheet').hidden){closeModelChoice(false);return true}if(S.tab!=='chat'){tab('chat');return true}if(editing){if(!editPending)cancelInlineEdit(true);return true}return false};
+
+const originalTab=tab;tab=function(t){if(t!=='chat'&&voiceOpen)closeVoice(true);if(t!==S.tab&&(t==='settings'||S.tab==='settings'))resetDeviceMetrics();originalTab(t);request('page',{page:t})};
+let drag=null;const floating=$('floating');floating.addEventListener('pointerdown',e=>{const r=floating.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};floating.setPointerCapture(e.pointerId)});floating.addEventListener('pointermove',e=>{if(!drag)return;let dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(dx,dy)>5)drag.moved=true;if(drag.moved){const r=$('app').getBoundingClientRect();floating.style.left=Math.max(6,Math.min(r.width-54,drag.left-r.left+dx))+'px';floating.style.top=Math.max(65,Math.min(r.height-145,drag.top-r.top+dy))+'px';floating.style.right='auto';floating.style.bottom='auto'}});let wasDrag=false;floating.addEventListener('pointerup',()=>{wasDrag=!!(drag&&drag.moved);drag=null});floating.addEventListener('click',()=>{if(wasDrag){wasDrag=false;return}openVoice()});floating.addEventListener('pointercancel',()=>drag=null);
+const viewport=window.visualViewport;
+const updateKeyboard=()=>document.body.classList.toggle('typing',document.activeElement===$('prompt')&&
+ (viewport?screen.height-viewport.height>170:screen.height-innerHeight>170));
+viewport?.addEventListener('resize',updateKeyboard);
+window.addEventListener('resize',updateKeyboard);
+$('prompt').addEventListener('focus',updateKeyboard);
+$('prompt').addEventListener('blur',updateKeyboard);
+document.addEventListener('click',e=>{
+ if(!e.target.closest('#chatMenu'))$('chatMenu').open=false;
+});
+document.addEventListener('selectionchange',()=>{for(const [body,value] of deferredFormatting){if(!body.isConnected||!selectionIn(body)){deferredFormatting.delete(body);if(body.isConnected)formatReply(body,value)}}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')window.noxBack()});document.addEventListener('visibilitychange',()=>{if(document.hidden){if(voiceOpen)closeVoice(true);if(S.tab==='settings')resetDeviceMetrics()}});renderModelPicker({});updateInput();originalTab('chat');
+</script></body></html>

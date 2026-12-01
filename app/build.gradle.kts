@@ -45,9 +45,20 @@ android {
         applicationId = "dev.nox.local"
         minSdk = 31
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.0-dev"
+        versionCode = 52
+        versionName = "0.4.47"
+        manifestPlaceholders["noxAppLabel"] = "N.O.X."
+        manifestPlaceholders["noxNavigationLabel"] = "Нокс — навигация"
         ndk { abiFilters += "arm64-v8a" }
+    }
+    buildTypes {
+        create("dev") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-parallel"
+            manifestPlaceholders["noxAppLabel"] = "N.O.X. Dev"
+            manifestPlaceholders["noxNavigationLabel"] = "Нокс Dev — навигация"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -57,8 +68,33 @@ android {
 tasks.named("preBuild") { dependsOn(prepareRussianAsr) }
 kotlin { jvmToolchain(17) }
 dependencies {
+    implementation(project(":program"))
+    implementation("androidx.activity:activity:1.11.0")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")
+    implementation("com.google.mlkit:genai-prompt:1.0.0-beta4")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}
+ 
+// Keep CI workflow unchanged; exercise the standalone synthetic fixture alongside the prototype.
+// Preserve the synthetic QA APK as an explicit attachment in the existing CI reports artifact.
+val proceduralQaSource = project(":proceduralapp").layout.buildDirectory.file("outputs/apk/debug/proceduralapp-debug.apk")
+val proceduralQaAttachment = layout.buildDirectory.file("reports/proceduralapp/proceduralapp-debug.apk")
+val stageProceduralQaApk by tasks.registering {
+    dependsOn(":proceduralapp:assembleDebug")
+    inputs.file(proceduralQaSource)
+    outputs.file(proceduralQaAttachment)
+    doLast {
+        val target = proceduralQaAttachment.get().asFile
+        target.parentFile.mkdirs()
+        proceduralQaSource.get().asFile.copyTo(target, overwrite = true)
+    }
+}
+tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn(stageProceduralQaApk) }
+tasks.matching { it.name == "testDebugUnitTest" }.configureEach { dependsOn(":proceduralapp:testDebugUnitTest", ":program:test") }
+// Supply the source root explicitly; tests must not depend on the runner's working directory.
+tasks.withType<Test>().configureEach {
+    systemProperty("nox.mainSourceDir", layout.projectDirectory.dir("src/main").asFile.absolutePath)
 }

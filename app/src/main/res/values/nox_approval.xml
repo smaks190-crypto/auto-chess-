@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="NoxApprovalWindowAnimation">
+        <item name="android:windowEnterAnimation">@anim/nox_approval_enter</item>
+        <item name="android:windowExitAnimation">@null</item>
+    </style>
+</resources>

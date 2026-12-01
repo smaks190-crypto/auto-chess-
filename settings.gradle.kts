@@ -7,3 +7,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "NOX"
 include(":app")
+include(":proceduralapp")
+include(":program")
