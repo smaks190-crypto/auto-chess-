@@ -36,13 +36,7 @@ internal class RecoveryLadder {
                 if (blockedLaunches.size >= 24) blockedLaunches.remove(blockedLaunches.keys.first())
                 blockedLaunches[action.arg] = reason
             }
-            hint = when (reason) {
-                RejectionReason.APP_NOT_DISCOVERED -> "Нужен apps: найди пакет в реальном списке приложений, затем выбери подходящий."
-                RejectionReason.WRONG_GOAL_APP, RejectionReason.APP_POLICY_BLOCKED ->
-                    "Этот вариант запуска исключён проверкой ядра. Не повторяй его; выбери разрешённую альтернативу."
-                RejectionReason.APP_LABEL_MISMATCH -> "Название или пакет неоднозначны. Уточни выбор по реальному списку."
-                null -> "Действие отклонено до выполнения. Используй свежее наблюдение и измени подход."
-            }
+            hint = RejectionFeedback.hint(reason)
             return
         }
         if (outcome !is ToolOutcome.Ok) {

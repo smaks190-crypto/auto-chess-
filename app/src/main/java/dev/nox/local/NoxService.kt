@@ -2145,7 +2145,8 @@ class NoxService : Service() {
                             else -> Unit
                         }
                     },
-                    cloudRequest = if (preferCloud) text else "", diagnostic = ::recordDiagnostic)
+                    cloudRequest = if (preferCloud) text else "", diagnostic = ::recordDiagnostic,
+                    journaledProgramPort = !preferCloud)
                 val inspected = mutableSetOf<Any>()
                 val plannerVision = config?.takeIf { it.vision } ?: availableVisionModel()
                 fun eligibleFrame(): Any? {

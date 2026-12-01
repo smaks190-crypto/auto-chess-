@@ -245,6 +245,8 @@ class AgentCoreTest {
                     assertTrue(prompt.contains("Экран обновлён"))
                     assertTrue(prompt.contains("по свежим ID"))
                     assertTrue(prompt.contains("2 | EditText | Формула [type]"))
+                    assertTrue(prompt.contains("Причина отказа ядра: SCREEN_CHANGED"))
+                    assertTrue(prompt.contains("Интерфейс изменился до нажатия"))
                 }
                 decisions[decisionIndex++]
             }, execute = { error("typed executor required") }, cancelled = { false },
@@ -252,7 +254,7 @@ class AgentCoreTest {
             executeTyped = { action ->
                 actions.add(action.name + ":" + action.arg)
                 when {
-                    action.name == "click" && action.arg == "stale" -> ToolOutcome.RejectedBeforeAction("NODE_CHANGED:SCREEN")
+                    action.name == "click" && action.arg == "stale" -> ToolOutcome.RejectedBeforeAction("NODE_CHANGED:SCREEN", RejectionReason.SCREEN_CHANGED)
                     action.name == "click" -> ToolOutcome.Ok("fresh action", "com.sec.android.app.popupcalculator")
                     action.name == "observe" -> ToolOutcome.Ok("Активное приложение: com.sec.android.app.popupcalculator\\n2 | EditText | Формула [type]", "com.sec.android.app.popupcalculator")
                     else -> error("unexpected")

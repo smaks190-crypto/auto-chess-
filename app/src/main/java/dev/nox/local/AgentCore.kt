@@ -58,7 +58,11 @@ internal fun <T> awaitAgentUi(task: FutureTask<T>, timeoutMillis: Long = 5000): 
 }
 
 /** Control status is separate from untrusted screen text. */
-internal enum class RejectionReason { WRONG_GOAL_APP, APP_NOT_DISCOVERED, APP_POLICY_BLOCKED, APP_LABEL_MISMATCH }
+internal enum class RejectionReason {
+    WRONG_GOAL_APP, APP_NOT_DISCOVERED, APP_POLICY_BLOCKED, APP_LABEL_MISMATCH,
+    STALE_OBSERVATION, NO_OBSERVATION, TARGET_NOT_FOUND, SCREEN_CHANGED, WINDOW_CHANGED,
+    TARGET_CHANGED, UNSUPPORTED_NODE, EFFECT_PRECONDITION, GOAL_CONSTRAINT, SCROLL_TARGET, NODE_CHANGED_OTHER
+}
 
 internal sealed interface ToolOutcome {
     val text: String
@@ -427,9 +431,11 @@ internal class AgentCore(
                             catch (e: Exception) { return stop(AgentStop.REJECT_REFRESH_FAILED, "Не удалось обновить экран после отказа: " + (e.message ?: "ошибка наблюдения").take(180)) }
                             if (refreshed !is ToolOutcome.Ok) return stop(AgentStop.REJECT_REFRESH_FAILED, refreshed.text)
                             lastOutcome = refreshed
-                            results.add("GOAL_REJECTED: действие НЕ выполнено. Экран обновлён; выбери заново только по свежим ID, не завершай задачу.\\n" + refreshed.text.take(7200))
+                            results.add("GOAL_REJECTED: действие НЕ выполнено. Экран обновлён; выбери заново только по свежим ID, не завершай задачу.\n" +
+                                RejectionFeedback.render(outcome) + "\n" + refreshed.text.take(6500))
                         } else {
-                            results.add("GOAL_REJECTED: действие НЕ выполнено. Исправь выбор по результатам наблюдения; не завершай задачу.\n" + result.trim())
+                            results.add("GOAL_REJECTED: действие НЕ выполнено. Исправь выбор по результатам наблюдения; не завершай задачу.\n" +
+                                RejectionFeedback.render(outcome) + "\n" + result.trim())
                         }
                         return@repeat
                     }

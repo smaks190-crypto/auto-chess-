@@ -30,6 +30,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.nox.program.Snapshot as ProgramSnapshot
+import dev.nox.program.World
+import dev.nox.program.WorldNode
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
@@ -51,7 +54,9 @@ internal class AndroidAgentTools(
     private val beforeMutation: () -> Unit = {},
     private val mutationObserved: (AgentDecision.Tool, ToolOutcome, Int?) -> Unit = { _, _, _ -> },
     private val cloudRequest: String = "",
-    private val diagnostic: (AgentTraceEvent) -> Unit = {}
+    private val diagnostic: (AgentTraceEvent) -> Unit = {},
+    // Only the active, journal-backed task constructor may provide a program port.
+    private val journaledProgramPort: Boolean = false
 ) {
     private val actionGate = AgentActionGate(cancelled, announce)
     private val main = Handler(Looper.getMainLooper())
@@ -101,7 +106,8 @@ internal class AndroidAgentTools(
         override fun toString(): String = "VisualPlannerIdentity"
     }
     private class Screen(val pkg: String, val window: Int, val nodes: List<Node>,
-        val geometry: GeometryReading = GeometryReading(GeometryReadCode.NOT_REQUESTED)) {
+        val geometry: GeometryReading = GeometryReading(GeometryReadCode.NOT_REQUESTED),
+        val completeProjection: Boolean = false) {
         private val structural = ScreenIdentity(pkg, window, nodes)
         override fun equals(other: Any?): Boolean = other is Screen && structural == other.structural
         override fun hashCode(): Int = structural.hashCode()
@@ -250,7 +256,8 @@ internal class AndroidAgentTools(
     private fun staleNode(e: NodeChanged): ToolOutcome {
         snapshot = null
         Log.w("NoxCapture", "NODE_CHANGED:${e.reason}")
-        return ToolOutcome.RejectedBeforeAction("NODE_CHANGED:${e.reason}. Действие не выполнено. Сделай observe и выбери элемент заново.")
+        return ToolOutcome.RejectedBeforeAction("NODE_CHANGED:${e.reason}. Действие не выполнено. Сделай observe и выбери элемент заново.",
+            RejectionFeedback.nodeChanged(e.reason))
     }
     private fun pause(ms: Long) {
         var remaining = ms
@@ -284,18 +291,22 @@ internal class AndroidAgentTools(
             else GeometryReading(GeometryReadCode.NOT_REQUESTED)
         val nodes = mutableListOf<Node>()
         var visited = 0
+        var completeProjection = true
         fun walk(n: AccessibilityNodeInfo, path: List<Int>) {
             checkUiBudget()
             if (visited >= 450 || path.size > 20 || !verifyVisualPrivacy && nodes.size >= 90) {
+                completeProjection = false
                 if (verifyVisualPrivacy) throw AgentDenied("Не удалось полностью проверить окно для чтения.")
                 return
             }
             visited++
             budget?.let { it.nodes++ }
             if (n.isPassword) {
+                completeProjection = false
                 if (verifyVisualPrivacy) throw AgentDenied("Окно содержит защищённое поле ввода.")
                 return
             }
+            if (n.isVisibleToUser && n.packageName?.toString() != pkg) completeProjection = false
             if (nodes.size < 90 && n.isVisibleToUser && n.packageName?.toString() == pkg) {
                 val label = listOfNotNull(n.text?.toString(), n.contentDescription?.toString())
                     .distinct().joinToString(" / ").replace(Regex("[\\r\\n\\t]+"), " ").take(180)
@@ -308,11 +319,16 @@ internal class AndroidAgentTools(
                 }
             }
             val children = n.childCount
+            if (children > 100) completeProjection = false
             if (verifyVisualPrivacy && children > 100) throw AgentDenied("Не удалось полностью проверить окно для чтения.")
             for (i in 0 until children.coerceAtMost(100)) {
-                if (!verifyVisualPrivacy && (visited >= 450 || nodes.size >= 90 || path.size >= 20)) break
+                if (!verifyVisualPrivacy && (visited >= 450 || nodes.size >= 90 || path.size >= 20)) {
+                    completeProjection = false
+                    break
+                }
                 val child = screenChild(n, i)
                 if (child == null) {
+                    completeProjection = false
                     if (verifyVisualPrivacy) throw AgentDenied("Не удалось полностью проверить окно для чтения.")
                     continue
                 }
@@ -326,7 +342,8 @@ internal class AndroidAgentTools(
         }?.let(::windowGeometry) ?: GeometryReading(GeometryReadCode.ROOT_CHANGED)
         else GeometryReading(GeometryReadCode.NOT_REQUESTED)
         val geometry = combineGeometry(geometryAtStart, geometryAtEnd)
-        return Screen(pkg, root.windowId, nodes, geometry)
+        return Screen(pkg, root.windowId, nodes, geometry,
+            completeProjection = completeProjection && nodes.size < 90 && visited < 450)
         } finally {
             if (budget != null) budget.walkMs += SystemClock.elapsedRealtime() - started
         }
@@ -350,6 +367,42 @@ internal class AndroidAgentTools(
         return GoalObservation(version, pkg, screen.nodes.filter {
             it.identity.visible && !it.identity.password
         }.map { it.goalNode().copy(id = "") })
+    }
+
+    /** R2 conservative bridge, dormant until R3 enables synthesis.
+     * Opaque task-local keys include exact prior identity and path, never a transient
+     * screen index. Refuse truncated/password-containing projections rather than
+     * claiming a unique target in an incomplete observation. */
+    fun programWorld(): World {
+        check(journaledProgramPort) { "Program execution requires the task journal" }
+        val keys = linkedMapOf<Pair<String, Node>, String>()
+        fun projection(): ProgramFrame? {
+            val screen = snapshot ?: return null
+            val version = observationStamp()?.version ?: return null
+            if (!screen.completeProjection || cancelled() || !DeviceInteraction.unlocked(context) ||
+                !permitted(screen.pkg) || !goal.screenScopeAllows(screen.pkg) ||
+                !permissions.allowed(screen.pkg)) return null
+            val scope = screen.pkg + "/" + screen.window
+            val bindings = mutableListOf<ProgramBinding>()
+            for (n in screen.nodes) {
+                if (!n.identity.visible || n.identity.password) return null
+                val signature = scope to n.copy(id = "")
+                val key = keys[signature] ?: run {
+                    if (keys.size >= 1024) return null
+                    ("n" + (keys.size + 1)).also { keys[signature] = it }
+                }
+                val observedText = n.identity.text ?: n.identity.description.orEmpty()
+                if (observedText.length > 4096) return null
+                bindings.add(ProgramBinding(WorldNode(key, n.kind.lowercase(Locale.ROOT), observedText,
+                    clickable = n.enabled && n.clickable,
+                    editable = n.enabled && n.editable,
+                    scrollable = n.enabled && n.scrollable), n.id))
+            }
+            return ProgramFrame(ProgramSnapshot(version, scope, bindings.map { it.node }), screen.pkg, bindings)
+        }
+        // All dispatches still go through execute(), including its existing
+        // live screen/identity guard, confirmation and durable mutation callbacks.
+        return ProgramExecutorWorld(::execute, ::projection, ::discoveredApp)
     }
 
     private fun describeGoal(screen: Screen): String =
@@ -965,12 +1018,12 @@ internal class AndroidAgentTools(
             before.pkg == current.pkg && before.window == current.window, target.stabilityNode())
 
     private fun actOnNode(action: AgentDecision.Tool, cloudSearchTyping: Boolean): ToolOutcome {
-        val before = snapshot ?: return ToolOutcome.RejectedBeforeAction("Сначала используй observe")
+        val before = snapshot ?: return ToolOutcome.RejectedBeforeAction("Сначала используй observe", RejectionReason.NO_OBSERVATION)
         if (goal.arithmetic && !goal.allowsLaunch(before.pkg)) return ToolOutcome.RejectedBeforeAction("Нужен экран калькулятора.")
-        val target = before.nodes.firstOrNull { it.id == action.arg } ?: return ToolOutcome.RejectedBeforeAction("Неизвестный ID; обнови экран")
+        val target = before.nodes.firstOrNull { it.id == action.arg } ?: return ToolOutcome.RejectedBeforeAction("Неизвестный ID; обнови экран", RejectionReason.TARGET_NOT_FOUND)
         if (!(target.enabled && if (action.name == "type") target.editable else target.clickable)) {
             snapshot = null
-            return ToolOutcome.RejectedBeforeAction("UNSUPPORTED_NODE: узел не поддерживает это действие. Выбери другой доступный узел после observe.")
+            return ToolOutcome.RejectedBeforeAction("UNSUPPORTED_NODE: узел не поддерживает это действие. Выбери другой доступный узел после observe.", RejectionReason.UNSUPPORTED_NODE)
         }
         val beforeGoal = goalObservation(before)
         val explicitTarget = if (goal.explicitClick) goal.explicitClickNode(beforeGoal) else null
@@ -992,7 +1045,7 @@ internal class AndroidAgentTools(
         }
         goal.reject(beforeGoal, action.name, target.resource)?.let {
             if (calcPlan != null) { calcPlan?.revoke(); throw AgentDenied("План изменился. Задача остановлена.") }
-            return ToolOutcome.RejectedBeforeAction(it + "\n" + describeGoal(before))
+            return ToolOutcome.RejectedBeforeAction(it + "\n" + describeGoal(before), RejectionReason.GOAL_CONSTRAINT)
         }
         val generic = !goal.arithmetic && !goal.searchNavigation
         val beforeEffect = before.effectFrame(beforeGoal.seq)
@@ -1001,7 +1054,7 @@ internal class AndroidAgentTools(
             val rejection = if (action.name == "click") EffectCheck.clickRejection(beforeEffect, action.expect)
                 else EffectCheck.typeRejection(targetEffect, action.text)
             if (rejection != null)
-                return ToolOutcome.RejectedBeforeAction(rejection + "\n" + describeGoal(before))
+                return ToolOutcome.RejectedBeforeAction(rejection + "\n" + describeGoal(before), RejectionReason.EFFECT_PRECONDITION)
         }
         authorize(before.pkg)
         val actionText = if (action.name == "type") "Ввести «" + action.text.take(1000) + "»"
@@ -1244,7 +1297,7 @@ internal class AndroidAgentTools(
             !observationVersions.accepts(action.observationVersion)) {
             cloudDecision = null
             return ToolOutcome.RejectedBeforeAction(
-                "STALE_OBSERVATION: действие не выполнено. Сделай observe и выбери узел заново.")
+                "STALE_OBSERVATION: действие не выполнено. Сделай observe и выбери узел заново.", RejectionReason.STALE_OBSERVATION)
         }
         val fromCloud = action === cloudDecision
         if (fromCloud) {
@@ -1391,13 +1444,13 @@ internal class AndroidAgentTools(
                 if (ok) describeAfter("Android принял навигацию.") else ToolOutcome.Unverified("Навигация не подтверждена Android.")
             }
             "scroll" -> {
-                val before = snapshot ?: return ToolOutcome.RejectedBeforeAction("Сначала используй observe")
+                val before = snapshot ?: return ToolOutcome.RejectedBeforeAction("Сначала используй observe", RejectionReason.NO_OBSERVATION)
                 val request = ScrollRequest.parse(action.arg)
                     ?: return ToolOutcome.RejectedBeforeAction("Укажи down:ID или up:ID.")
                 val target = request.select(before.nodes, Node::id) {
                     it.scrollable && it.enabled && it.identity.visible && !it.identity.password
                 } ?: return ToolOutcome.RejectedBeforeAction(
-                    "SCROLL_TARGET: выбери один доступный узел [scroll] по свежему ID.")
+                    "SCROLL_TARGET: выбери один доступный узел [scroll] по свежему ID.", RejectionReason.SCROLL_TARGET)
                 authorize(before.pkg)
                 actionGate.before(if (request.down) "Листаю вниз." else "Листаю вверх.")
                 snapshot = null
