@@ -94,6 +94,7 @@ internal sealed interface AgentTraceEvent {
     data class Route(val mode: RequestMode, val source: RouteSource) : AgentTraceEvent
     data class ProgramRoute(val enabled: Boolean) : AgentTraceEvent
     data class ProgramBinding(val code: ProgramBindingCode) : AgentTraceEvent
+    data class ProgramCompile(val report: dev.nox.program.ProgramCompileReport) : AgentTraceEvent
     data class ProgramSegment(val status: dev.nox.program.RunStatus, val fuel: Int,
         val attempts: Int, val reads: Int, val fault: dev.nox.program.FaultCode?,
         val rejection: dev.nox.program.DispatchRejection?) : AgentTraceEvent
@@ -131,6 +132,9 @@ internal sealed interface AgentTraceEvent {
         is Route -> """{"ev":"request_route","mode":"${mode.name}","source":"${source.name}"}"""
         is ProgramRoute -> """{"ev":"program_route","enabled":$enabled}"""
         is ProgramBinding -> """{"ev":"program_binding","code":"${code.name}"}"""
+        is ProgramCompile -> """{"ev":"program_compile","call":${report.call},"format":"${report.format.name}","status":"${report.status.name}","chars":${report.chars}""" +
+            (report.code?.let { ",\"code\":\"${it.name}\"" } ?: "") +
+            (report.offset?.let { ",\"offset\":$it" } ?: "") + "}"
         is ProgramSegment -> """{"ev":"program_segment","status":"${status.name}","fuel":$fuel,"attempts":$attempts,"reads":$reads""" +
             (fault?.let { ",\"fault\":\"${it.name}\"" } ?: "") +
             (rejection?.let { ",\"rejection\":\"${it.name}\"" } ?: "") + "}"

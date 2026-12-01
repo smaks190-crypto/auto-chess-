@@ -6,7 +6,8 @@ enum class SynthesisEnd { FINISH_REQUESTED, PARTIAL, RECONCILE, DENIED, CANCELLE
 enum class SynthesisFeedbackCode { INITIAL, HOLE, COMPILE_ERROR, SEGMENT_SHAPE, FAULT, EXHAUSTED_SEGMENT }
 data class SynthesisFeedback(
     val code: SynthesisFeedbackCode, val compileCode: CompileCode? = null,
-    val offset: Int? = null, val fault: ProgramFault? = null, val question: String? = null
+    val offset: Int? = null, val fault: ProgramFault? = null, val question: String? = null,
+    val sourceFormat: ProgramSourceFormat? = null
 )
 data class SegmentEffect(val segment: Int, val operation: Capability, val target: String,
     val state: AttemptState)
@@ -20,10 +21,12 @@ class ProgramSynthesis(private val request: String, private val app: String, pri
     private val synthesize: (SynthesisInput) -> String,
     private val cancelled: () -> Boolean = { false },
     private val callLimit: Int = 8, private val fuelLimit: Int = 256,
-    private val onSegment: (RunResult) -> Unit = {}) {
+    private val onSegment: (RunResult) -> Unit = {},
+    private val onCompile: (ProgramCompileReport) -> Unit = {}) {
     init { require(request.isNotBlank() && request.length <= 2000 && app.isNotBlank() && app.length <= 200)
         require(callLimit in 1..12 && fuelLimit in 1..512) }
-    private val contract = ProgramContract(request, mapOf("app" to Parameter.App(app)), Capability.entries.toSet())
+    // App scope is independently bound by the host. The model starts from the observed screen.
+    private val contract = ProgramContract(request, emptyMap(), Capability.entries.toSet() - Capability.LAUNCH)
     private var started = false
     private var launched = false
     private var calls = 0
@@ -47,8 +50,10 @@ class ProgramSynthesis(private val request: String, private val app: String, pri
             check(launched && !denied && !uncertain && !cancelled())
             latest = null
             val s = world.observe()
-            check(s.scope.startsWith(app + "/") && s.version > version && s.nodes.size <= 128 &&
-                s.nodes.all { it.key.length <= 256 && it.role.length <= 40 && it.text.length <= 4096 } &&
+            check(s.scope.startsWith(app + "/") && s.scope.length > app.length + 1 &&
+                s.version > version && s.nodes.size <= 128 &&
+                s.nodes.all { it.key.isNotBlank() && it.role.isNotBlank() &&
+                    it.key.length <= 256 && it.role.length <= 40 && it.text.length <= 4096 } &&
                 s.nodes.map { it.key }.distinct().size == s.nodes.size)
             version = s.version
             return s.copy(nodes = s.nodes.toList()).also { latest = it }
@@ -100,18 +105,41 @@ class ProgramSynthesis(private val request: String, private val app: String, pri
     private fun result(end: SynthesisEnd, feedback: SynthesisFeedback) =
         SynthesisResult(end, calls, segments, fuel, evidence.toList(), effects.toList(), feedback)
 
-    /** First segment must explicitly launch and yield; subsequent segments
-     * cannot launch. Replacing a suffix never reruns a committed prefix. */
-    private fun shape(p: CompiledProgram): Boolean {
-        val ops = p.statements.map { it.op }
-        if (!launched) return ops.size == 2 && ops[0] is Op.Launch && ops[1] is Op.Hole
-        return Capability.LAUNCH !in p.requiredCapabilities &&
-            (ops.lastOrNull() is Op.Hole || ops.lastOrNull() is Op.Finish)
+    /** Model segments may never launch another app or replay the host bootstrap. */
+    private fun shape(p: CompiledProgram): Boolean =
+        launched && Capability.LAUNCH !in p.requiredCapabilities &&
+            (p.statements.lastOrNull()?.op is Op.Hole || p.statements.lastOrNull()?.op is Op.Finish)
+
+    private fun bootstrap(): SynthesisResult? {
+        fun fault(code: FaultCode, rejection: DispatchRejection? = null) =
+            SynthesisFeedback(SynthesisFeedbackCode.FAULT, fault = ProgramFault(0, code, rejection))
+        if (cancelled()) return result(SynthesisEnd.CANCELLED, fault(FaultCode.CANCELLED))
+        if (fuelLimit < 2) return result(SynthesisEnd.PARTIAL, fault(FaultCode.FUEL))
+        // Exactly one host-bound launch, through the same guarded journaled World.
+        // Segment zero is not a model-authored program.
+        fuel++
+        when (val outcome = guarded.dispatch(WorldAction.Launch(app))) {
+            DispatchOutcome.Unknown -> return result(SynthesisEnd.RECONCILE, fault(FaultCode.DISPATCH_UNKNOWN))
+            is DispatchOutcome.Rejected -> return result(
+                if (cancelled()) SynthesisEnd.CANCELLED
+                else if (outcome.reason == DispatchRejection.PERMISSION) SynthesisEnd.DENIED
+                else SynthesisEnd.PARTIAL,
+                fault(FaultCode.DISPATCH_REJECTED, outcome.reason))
+            DispatchOutcome.ObservedEffect -> Unit
+        }
+        if (cancelled()) return result(SynthesisEnd.CANCELLED, fault(FaultCode.CANCELLED))
+        fuel++
+        try { guarded.observe() } catch (_: Exception) {
+            return result(if (cancelled()) SynthesisEnd.CANCELLED else SynthesisEnd.PARTIAL,
+                fault(FaultCode.OBSERVATION_FAILED))
+        }
+        return null
     }
 
     @Synchronized fun run(): SynthesisResult {
         check(!started) { "A synthesis task is single-use" }
         started = true
+        bootstrap()?.let { return it }
         var feedback = SynthesisFeedback(SynthesisFeedbackCode.INITIAL)
         var repairs = 0
         while (calls < callLimit && fuel < fuelLimit) {
@@ -123,18 +151,25 @@ class ProgramSynthesis(private val request: String, private val app: String, pri
                 return result(if (cancelled()) SynthesisEnd.CANCELLED else SynthesisEnd.MODEL_ERROR, feedback)
             }
             if (cancelled()) return result(SynthesisEnd.CANCELLED, feedback)
-            val compiled = ProgramCompiler.compile(source.trim(), contract)
+            val decoded = ProgramEnvelope.decode(source)
+            val compiled = decoded.source?.let { ProgramCompiler.compile(it, contract) }
+                ?: CompileResult.Rejected(decoded.code ?: CompileCode.SYNTAX, 0)
             if (compiled is CompileResult.Rejected) {
-                feedback = SynthesisFeedback(SynthesisFeedbackCode.COMPILE_ERROR, compiled.code, compiled.offset)
+                onCompile(ProgramCompileReport(calls, decoded.format, ProgramCompileStatus.REJECTED,
+                    source.length, compiled.code, compiled.offset))
+                feedback = SynthesisFeedback(SynthesisFeedbackCode.COMPILE_ERROR, compiled.code, compiled.offset,
+                    sourceFormat = decoded.format)
                 if (++repairs >= 3) return result(SynthesisEnd.PARTIAL, feedback)
                 continue
             }
             val p = (compiled as CompileResult.Ready).program
             if (!shape(p)) {
-                feedback = SynthesisFeedback(SynthesisFeedbackCode.SEGMENT_SHAPE)
+                onCompile(ProgramCompileReport(calls, decoded.format, ProgramCompileStatus.SHAPE_REJECTED, source.length))
+                feedback = SynthesisFeedback(SynthesisFeedbackCode.SEGMENT_SHAPE, sourceFormat = decoded.format)
                 if (++repairs >= 3) return result(SynthesisEnd.PARTIAL, feedback)
                 continue
             }
+            onCompile(ProgramCompileReport(calls, decoded.format, ProgramCompileStatus.ACCEPTED, source.length))
             segments++
             val r = ProgramRuntime(p, guarded, fuelLimit - fuel, cancelled).execute()
             fuel += r.fuelUsed

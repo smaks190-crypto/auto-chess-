@@ -2314,6 +2314,8 @@ class NoxService : Service() {
                             recordDiagnostic(AgentTraceEvent.ProgramSegment(segment.status, segment.fuelUsed,
                                 segment.attempts.size, segment.evidence.size, segment.fault?.code,
                                 segment.fault?.rejection))
+                        }, onCompile = { report ->
+                            recordDiagnostic(AgentTraceEvent.ProgramCompile(report))
                         }).run()
                     recordDiagnostic(AgentTraceEvent.Stop(when (result.end) {
                         dev.nox.program.SynthesisEnd.RECONCILE -> AgentStop.PROGRAM_RECONCILE

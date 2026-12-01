@@ -15,6 +15,16 @@ class ProgramPromptTest {
         assertTrue(prompt.contains("\"button\" \"Open\" click"))
         assertFalse(prompt.contains("private-key"))
     }
+    @Test fun firstProgramUsesObservedScreenAndNoMandatoryModelLaunch() {
+        val input = SynthesisInput("Read a record", "fixture", 1, 254,
+            Snapshot(1, "fixture/window", listOf(WorldNode("key", "text", "actual label"))),
+            SynthesisFeedback(SynthesisFeedbackCode.INITIAL), emptyList(), emptyList())
+        val prompt = ProgramPrompt.build(input)
+        assertTrue(prompt.contains("Приложение уже открыто ядром"))
+        assertTrue(prompt.contains("actual label"))
+        assertFalse(prompt.contains("launch параметра app"))
+        assertTrue(prompt.contains("(program 1 (find n"))
+    }
     @Test fun reportDistinguishesCompileFailureAndPredispatchFault() {
         val base = SynthesisResult(SynthesisEnd.PARTIAL, 2, 1, 4, emptyList(), emptyList(),
             SynthesisFeedback(SynthesisFeedbackCode.COMPILE_ERROR, compileCode = CompileCode.TYPE))
