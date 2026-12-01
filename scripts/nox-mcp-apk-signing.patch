@@ -1,0 +1,702 @@
+--- a/maintenance.py
++++ b/maintenance.py
+@@ -17,7 +17,9 @@
+  "project_write":["nox","project","write","PATH","WORKSPACE_SOURCE"],
+  "test":["nox","test"],
+  "batch_status":["nox","batch","status","REQUEST_ID"],
+- "stage_update":["nox","stage_update","WORKSPACE_SOURCE","MODULE"]
++ "stage_update":["nox","stage_update","WORKSPACE_SOURCE","MODULE"],
++ "apk_sign":["nox","apk","sign","CI_RUN_ID","COMMIT_SHA"],
++ "apk_sign_status":["nox","apk","status"]
+ }
+ MODULES={"server.py","fast_capture.py","batch.py","claude_ui.py","maintenance.py","test_batch.py","test_fast_capture.py","test_claude_ui.py","test_maintenance.py","app_ui.py","test_app_ui.py"}
+ def safe_file(root,name,project=False,allow_root=False):
+@@ -65,6 +67,10 @@
+             "local_recovery":"python ~/nox-phone-mcp/supervisor.py",
+             "update_approval":"python ~/nox-phone-mcp/approve_update.py"}
+ def execute(args):
++    if args==["nox","apk","status"]:return APK_SIGNER.status()
++    if len(args)==5 and args[:3]==["nox","apk","sign"]:
++        if not re.fullmatch(r"[1-9][0-9]{0,14}",args[3]):raise ValueError("Invalid CI run ID")
++        return APK_SIGNER.start(int(args[3]),args[4])
+     if args==["nox","status"]:return status()
+     if args==["nox","restart"]:
+         if not status()["supervisor_active"]:raise ValueError("Local supervisor inactive; restart from Termux")
+@@ -124,3 +130,436 @@
+     after=current()
+     if after!=target:raise RuntimeError("Screen timeout change not verified")
+     return {"previous_ms":before,"timeout_ms":after,"verified":True}
++
++
++# BEGIN reviewed MCP APK signing capability (signing only)
++"""N.O.X. MCP: fixed-scope Dev APK signing, never installation.
++
++This module is reviewed locally before being bundled into maintenance.py.
++The only accepted input is the successful current PR workflow run and SHA.
++"""
++import fcntl
++import hashlib
++import json
++import os
++from pathlib import Path
++import re
++import selectors
++import signal
++import struct
++import subprocess
++import threading
++import time
++import tempfile
++import zipfile
++
++APK_REPO = "smaks190-crypto/auto-chess-"
++APK_BRANCH = "chatgpt/nox-agent-core"
++APK_WORKFLOW = ".github/workflows/android.yml"
++APK_PACKAGE = "dev.nox.local.dev"
++APK_ARTIFACT = "nox-dev-for-local-signing"
++APK_LIMIT = 256 * 1024 * 1024
++APK_MANIFEST_LIMIT = 2 * 1024 * 1024
++APK_SIGNER_SCRIPT_SHA = "d498a239da0e4abf597297cf7af4b90130fbf28ac9535406087c3779e3ad6752"
++APK_GH = ("proot-distro", "login", "nox-opencode", "--", "gh", "api")
++ANDROID_NS = "http://schemas.android.com/apk/res/android"
++
++
++def apk_require(condition, message):
++    if not condition:
++        raise ValueError(message)
++
++
++def apk_digest(path):
++    with path.open("rb") as stream:
++        return hashlib.file_digest(stream, "sha256").hexdigest()
++
++
++def apk_run(*argv, timeout=60):
++    # Never relay subprocess stderr, credentials, or account details to MCP.
++    try:
++        p = subprocess.run(argv, capture_output=True, timeout=timeout, check=False)
++    except (OSError, subprocess.TimeoutExpired):
++        raise RuntimeError("APK prerequisite missing or operation timed out") from None
++    if p.returncode:
++        raise RuntimeError("APK subprocess failed")
++    return p.stdout.decode("utf-8", errors="strict")
++
++
++def apk_api(path):
++    return json.loads(apk_run(*APK_GH, path))
++
++
++def apk_validate_identity(run_id, sha):
++    apk_require(type(run_id) is int and 0 < run_id < 10**15, "Invalid CI run ID")
++    apk_require(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha),
++                "Expected full lowercase commit SHA")
++
++
++def apk_validate_run(run_id, sha, pr, workflow):
++    apk_validate_identity(run_id, sha)
++    apk_require(pr["number"] == 5 and pr["state"] == "open" and
++                pr["head"]["repo"]["full_name"] == APK_REPO and
++                pr["head"]["ref"] == APK_BRANCH and pr["head"]["sha"] == sha,
++                "Current PR head mismatch")
++    apk_require(workflow["id"] == run_id and workflow["head_sha"] == sha and
++                workflow["head_branch"] == APK_BRANCH and workflow["path"] == APK_WORKFLOW and
++                workflow["event"] == "pull_request" and
++                workflow["head_repository"]["full_name"] == APK_REPO,
++                "CI is not a successful trusted PR run")
++    apk_require(workflow["status"] == "completed", "CI not completed")
++    apk_require(workflow["conclusion"] == "success", "CI is not a successful trusted PR run")
++
++
++def apk_choose_artifact(items):
++    matches = [a for a in items if a["name"] == APK_ARTIFACT and not a["expired"]]
++    apk_require(len(matches) == 1, "Expected exactly one live Dev artifact")
++    a = matches[0]
++    apk_require(type(a["id"]) is int and a["id"] > 0 and
++                type(a["size_in_bytes"]) is int and 0 < a["size_in_bytes"] <= APK_LIMIT and
++                re.fullmatch(r"sha256:[0-9a-f]{64}", a.get("digest") or ""),
++                "Invalid artifact metadata")
++    return a
++
++
++def apk_download(artifact_id, target):
++    # Caller cannot choose a URL, executable, path or credentials.
++    with target.open("xb") as out:
++        p = subprocess.Popen([*APK_GH, f"repos/{APK_REPO}/actions/artifacts/{artifact_id}/zip"],
++                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
++                             start_new_session=True)
++        try:
++            remaining_bytes = APK_LIMIT
++            deadline = time.monotonic() + 180
++            with selectors.DefaultSelector() as selector:
++                selector.register(p.stdout, selectors.EVENT_READ)
++                while True:
++                    remaining = deadline - time.monotonic()
++                    apk_require(remaining > 0 and selector.select(remaining),
++                                "Artifact download timed out")
++                    chunk = os.read(p.stdout.fileno(), 1024 * 1024)
++                    if not chunk:
++                        break
++                    remaining_bytes -= len(chunk)
++                    apk_require(remaining_bytes >= 0, "Artifact exceeds size limit")
++                    out.write(chunk)
++            apk_require(p.wait(timeout=max(0.1, deadline - time.monotonic())) == 0,
++                        "Artifact download failed")
++        finally:
++            if p.poll() is None:
++                try:
++                    os.killpg(p.pid, signal.SIGKILL)
++                except ProcessLookupError:
++                    pass
++                p.wait()
++            p.stdout.close()
++
++
++def apk_extract(archive, target, artifact):
++    apk_require(archive.stat().st_size <= APK_LIMIT and
++                apk_digest(archive) == artifact["digest"].split(":", 1)[1],
++                "Artifact SHA-256 mismatch")
++    with zipfile.ZipFile(archive) as z:
++        entries = z.infolist()
++        apk_require(len(entries) == 1 and entries[0].filename == "app-dev.apk" and
++                    0 < entries[0].file_size <= APK_LIMIT, "Unexpected artifact contents")
++        with z.open(entries[0]) as src, target.open("xb") as dst:
++            remaining = APK_LIMIT
++            while chunk := src.read(1024 * 1024):
++                remaining -= len(chunk)
++                apk_require(remaining >= 0, "APK exceeds size limit")
++                dst.write(chunk)
++
++
++def apk_manifest_info(data):
++    """Minimal strict binary AXML manifest reader; aapt is absent on this phone.
++    Only package and integer Android version attributes are accepted.
++    """
++    def check(ok):
++        apk_require(ok, "Invalid or unsupported binary Android manifest")
++
++    def u16(p, end):
++        check(0 <= p <= end - 2)
++        return struct.unpack_from("<H", data, p)[0]
++
++    def u32(p, end):
++        check(0 <= p <= end - 4)
++        return struct.unpack_from("<I", data, p)[0]
++
++    def len8(p, end):
++        check(0 <= p < end)
++        a = data[p]
++        if a & 128:
++            check(p + 1 < end)
++            return ((a & 127) << 8) | data[p + 1], p + 2
++        return a, p + 1
++
++    def len16(p, end):
++        a = u16(p, end)
++        return (((a & 32767) << 16) | u16(p + 2, end), p + 4) if a & 32768 else (a, p + 2)
++
++    size = len(data)
++    check(8 <= size <= APK_MANIFEST_LIMIT and u16(0, size) == 3 and
++          u16(2, size) == 8 and u32(4, size) == size)
++    pool = None
++    pos = 8
++    while pos < size:
++        check(pos + 8 <= size)
++        typ, header, length = struct.unpack_from("<HHI", data, pos)
++        end = pos + length
++        check(8 <= header <= length and end <= size)
++        if typ == 1:
++            check(pool is None and header >= 28)
++            count = u32(pos + 8, end)
++            styles = u32(pos + 12, end)
++            flags = u32(pos + 16, end)
++            strings = u32(pos + 20, end)
++            styles_start = u32(pos + 24, end)
++            check(count <= 65536 and styles <= 65536 and
++                  header + 4 * (count + styles) <= strings < length)
++            strings_end = pos + styles_start if styles_start else end
++            check(pos + strings <= strings_end <= end)
++            pool = []
++            for i in range(count):
++                p = pos + strings + u32(pos + header + 4*i, end)
++                check(pos + strings <= p < strings_end)
++                if flags & 256:
++                    units, p = len8(p, strings_end)
++                    n, p = len8(p, strings_end)
++                    check(p+n < strings_end and data[p+n] == 0)
++                    value = data[p:p+n].decode("utf-8", errors="strict")
++                    check(len(value.encode("utf-16le")) // 2 == units)
++                else:
++                    n, p = len16(p, strings_end)
++                    check(p+2*n+2 <= strings_end and data[p+2*n:p+2*n+2] == b"\0\0")
++                    value = data[p:p+2*n].decode("utf-16le", errors="strict")
++                pool.append(value)
++        elif typ == 0x102:
++            check(pool is not None and header >= 16)
++            def string(index):
++                check(index < len(pool))
++                return pool[index]
++            ext = pos + header
++            check(ext+20 <= end and u32(ext, end) == 0xffffffff and
++                  string(u32(ext+4, end)) == "manifest")
++            offset, stride, count = struct.unpack_from("<HHH", data, ext+8)
++            check(offset >= 20 and stride >= 20 and count <= 1024 and
++                  ext+offset+stride*count <= end)
++            attrs = {}
++            for i in range(count):
++                p = ext + offset + stride*i
++                ns, name, raw = struct.unpack_from("<III", data, p)
++                key = (None if ns == 0xffffffff else string(ns), string(name))
++                if key not in ((None, "package"), (ANDROID_NS, "versionCode"),
++                               (ANDROID_NS, "versionCodeMajor")):
++                    continue
++                check(key not in attrs and u16(p+12, end) == 8 and data[p+14] == 0)
++                kind, value = data[p+15], u32(p+16, end)
++                if key == (None, "package"):
++                    check(kind == 3)
++                    val = string(value)
++                    check(raw == 0xffffffff or string(raw) == val)
++                else:
++                    check(kind in (0x10, 0x11))
++                    val = value
++                    check(raw == 0xffffffff or string(raw) == str(val))
++                attrs[key] = val
++            package = attrs.get((None, "package"))
++            code = attrs.get((ANDROID_NS, "versionCode"))
++            major = attrs.get((ANDROID_NS, "versionCodeMajor"), 0)
++            check(isinstance(package, str) and type(code) is int and 0 < code <= 0x7fffffff and major == 0)
++            return package, code
++        pos = end
++    raise ValueError("APK manifest root missing")
++
++
++def apk_info(path):
++    apk_require(path.is_file() and 0 < path.stat().st_size <= APK_LIMIT, "Invalid APK size")
++    with zipfile.ZipFile(path) as z:
++        entries = [i for i in z.infolist() if i.filename == "AndroidManifest.xml"]
++        apk_require(len(entries) == 1 and 0 < entries[0].file_size <= APK_MANIFEST_LIMIT,
++                    "Invalid manifest archive entry")
++        with z.open(entries[0]) as stream:
++            data = stream.read(APK_MANIFEST_LIMIT + 1)
++    return apk_manifest_info(data)
++
++
++def apk_cert(path):
++    s = apk_run("apksigner", "verify", "--verbose", "--print-certs", str(path), timeout=90)
++    matches = re.findall(r"^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]{64})$", s, re.M)
++    apk_require(len(matches) == 1, "Expected one verified APK signer")
++    return matches[0].lower()
++
++
++def apk_device():
++    entries = [line.split() for line in apk_run("adb", "devices").splitlines()[1:] if line.strip()]
++    apk_require(len(entries) == 1 and len(entries[0]) >= 2 and entries[0][1] == "device",
++                "Expected one authorized ADB device")
++    return ("adb", "-s", entries[0][0])
++
++
++def apk_pull(adb, target):
++    paths = apk_run(*adb, "shell", "pm", "path", APK_PACKAGE).strip().splitlines()
++    apk_require(len(paths) == 1 and paths[0].startswith("package:/data/app/") and
++                paths[0].endswith("/base.apk"), "Expected existing single-APK Dev installation")
++    apk_run(*adb, "pull", paths[0][8:], str(target), timeout=120)
++
++
++def apk_atomic_json(path, value):
++    fd, name = tempfile.mkstemp(prefix=".status-", dir=path.parent)
++    try:
++        with os.fdopen(fd, "w") as stream:
++            json.dump(value, stream, ensure_ascii=False)
++            stream.flush()
++            os.fsync(stream.fileno())
++        os.replace(name, path)
++    finally:
++        Path(name).unlink(missing_ok=True)
++
++
++class McpApkSigner:
++    """One bounded job, persistent status, no remote installation or arbitrary signing.
++    The local interactive MCP update approval is the capability-provisioning gate.
++    """
++    def __init__(self, home, state):
++        self.home = Path(home)
++        self.state = Path(state)
++        self.mutex = threading.Lock()
++
++    def _root(self):
++        apk_require(not self.state.is_symlink(), "Invalid signing state directory")
++        self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
++        return self.state
++
++    def _read(self):
++        path = self._root() / "status.json"
++        if not path.exists():
++            return {"status": "IDLE"}
++        return json.loads(path.read_text())
++
++    def status(self):
++        with self.mutex:
++            value = self._read()
++            if value.get("status") == "RUNNING":
++                with (self._root() / "lock").open("a") as lock:
++                    try:
++                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
++                    except BlockingIOError:
++                        return value
++                    latest = self._read()
++                    return dict(latest, status="INTERRUPTED_NO_RETRY") if latest.get("status") == "RUNNING" else latest
++            if value.get("status") == "SIGNED":
++                target = self._root() / "signed.apk"
++                if not target.is_file() or apk_digest(target) != value.get("signedSha256"):
++                    return dict(value, status="OUTPUT_MISSING_OR_CHANGED")
++            return value
++
++    def start(self, run_id, sha):
++        apk_validate_identity(run_id, sha)
++        with self.mutex:
++            root = self._root()
++            lock = (root / "lock").open("a")
++            transfer = False
++            try:
++                try:
++                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
++                except BlockingIOError:
++                    current = self._read()
++                    return current if current.get("run") == run_id and current.get("commit") == sha else {"status":"BUSY"}
++                previous = self._read()
++                if previous.get("status") == "RUNNING":
++                    return dict(previous, status="INTERRUPTED_NO_RETRY")
++                if (previous.get("run") == run_id and previous.get("commit") == sha and
++                    previous.get("status") != "WAITING_FOR_CI"):
++                    if previous.get("status") == "SIGNED":
++                        target = root / "signed.apk"
++                        if not target.is_file() or apk_digest(target) != previous.get("signedSha256"):
++                            return dict(previous, status="OUTPUT_MISSING_OR_CHANGED")
++                    # An identical request returns its existing terminal result.
++                    # Failed/interrupted jobs require explicit local reconciliation.
++                    return previous
++                request = {"status":"RUNNING", "run":run_id, "commit":sha, "package":APK_PACKAGE}
++                apk_atomic_json(root / "status.json", request)
++                threading.Thread(target=self._worker, args=(lock, request),
++                                 name="nox-apk-sign", daemon=True).start()
++                transfer = True
++                return request
++            finally:
++                if not transfer:
++                    lock.close()
++
++    def _worker(self, lock, request):
++        try:
++            result = self._sign(request["run"], request["commit"])
++            apk_atomic_json(self._root() / "status.json", dict(request, **result))
++        except BaseException as e:
++            # Closed error status; never forward traceback, tool output, or credential paths.
++            message = str(e) if isinstance(e, ValueError) and str(e) in {
++                "Current PR head mismatch", "CI is not a successful trusted PR run",
++                "Expected exactly one live Dev artifact", "Invalid artifact metadata",
++                "Artifact SHA-256 mismatch", "Unexpected artifact contents",
++                "Invalid or unsupported binary Android manifest",
++                "Wrong application package", "Version downgrade refused",
++                "Signing certificate mismatch", "Trusted signer script changed",
++                "Expected existing single-APK Dev installation",
++                "Expected one authorized ADB device",
++            } else "Signing prerequisites or verification failed"
++            if isinstance(e, ValueError) and str(e) == "CI not completed":
++                # Positive evidence: no download or signing has been attempted.
++                apk_atomic_json(self._root() / "status.json", dict(request, status="WAITING_FOR_CI"))
++            else:
++                apk_atomic_json(self._root() / "status.json",
++                                dict(request, status="FAILED_NO_INSTALL", error=message))
++        finally:
++            lock.close()
++
++    def _sign(self, run_id, sha):
++        prefix = f"repos/{APK_REPO}"
++        def head():
++            apk_validate_run(run_id, sha, apk_api(prefix+"/pulls/5"),
++                             apk_api(prefix+f"/actions/runs/{run_id}"))
++        head()
++        artifact = apk_choose_artifact(apk_api(prefix+f"/actions/runs/{run_id}/artifacts")["artifacts"])
++        signer = self.home / "sign-nox-dev.sh"
++        apk_require(signer.is_file() and not signer.is_symlink() and
++                    apk_digest(signer) == APK_SIGNER_SCRIPT_SHA, "Trusted signer script changed")
++        with tempfile.TemporaryDirectory(prefix="job-", dir=self._root()) as directory:
++            root = Path(directory)
++            archive, unsigned, signed, installed = (root / x for x in
++                ("artifact.zip", "app-dev.apk", "signed.apk", "installed.apk"))
++            apk_download(artifact["id"], archive)
++            apk_extract(archive, unsigned, artifact)
++            candidate = apk_info(unsigned)
++            apk_require(candidate[0] == APK_PACKAGE, "Wrong application package")
++            adb = apk_device()
++            apk_pull(adb, installed)
++            old = apk_info(installed)
++            apk_require(old[0] == candidate[0] == APK_PACKAGE, "Wrong application package")
++            apk_require(candidate[1] >= old[1], "Version downgrade refused")
++            installed_cert = apk_cert(installed)
++            # Verify the existing local signing identity before using it.
++            fingerprint = self.home / ".nox-dev-signing" / "certificate.sha256"
++            apk_require(fingerprint.is_file() and
++                        fingerprint.read_text().strip().lower() == installed_cert,
++                        "Signing certificate mismatch")
++            head()
++            # Existing local script, pinned hash, existing key. No --init.
++            # Explicit HOME and key dir avoid accidental signing with another identity.
++            env = dict(os.environ, HOME=str(self.home),
++                       NOX_DEV_SIGNING_DIR=str(fingerprint.parent))
++            p = subprocess.run(["bash", str(signer), str(unsigned), str(signed)],
++                               env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
++                               timeout=180, check=False)
++            apk_require(p.returncode == 0, "Signing subprocess failed")
++            apk_require(apk_info(signed) == candidate and apk_cert(signed) == installed_cert,
++                        "Signing certificate mismatch")
++            head()
++            signed_hash = apk_digest(signed)
++            os.chmod(signed, 0o600)
++            os.replace(signed, self._root() / "signed.apk")
++            return {"status":"SIGNED", "oldVersion":old[1], "newVersion":candidate[1],
++                    "signedSha256":signed_hash, "artifactId":artifact["id"],
++                    "artifactSha256":artifact["digest"], "installed":False}
++
++APK_SIGNER = McpApkSigner(HOME, STATE / 'apk-signing')
++# END reviewed MCP APK signing capability
+--- a/server.py
++++ b/server.py
+@@ -240,6 +240,8 @@
+ for t in TOOLS:
+     if t["name"] in ("screenshot","observe","tap","swipe"):
+         t["inputSchema"]["properties"]["package"]={"type":"string","description":"Locally approved Android package"}
++TOOLS.append(spec("apk_sign","Sign only the successful current N.O.X. Dev PR CI artifact with the existing local signing identity. No installation. Returns job status.",{"run_id":{"type":"integer","minimum":1},"commit_sha":{"type":"string","pattern":"^[0-9a-f]{40}$"}},["run_id","commit_sha"]))
++TOOLS.append(spec("apk_sign_status","Check the local Dev APK signing job and verified output digest"))
+ TOOLS.append(batch.SCHEMA)
+ TOOLS.append(CONDITIONAL_SCHEMA)
+ ROI_EDGE={"type":"integer","minimum":0,"maximum":1000}
+@@ -338,7 +340,9 @@
+     if n=="gesture_batch":return batch.execute(router,a)
+     if n=="conditional_batch":return conditional_executor.execute(router,a,app_ui.ALLOWED)
+     validate(n,a)
+-    if n=="server_info":return {"name":"nox-phone-mcp","version":"1.8.1","roi_reuse":ROI_REUSE,"available_tools":list(BY),"full_shell":FULL,"claude_commands":claude_ui.HELP,"display_commands":{"get":["display","timeout"],"set":["display","timeout","SECONDS"]},"maintenance_commands":maintenance.COMMANDS,"app_commands":app_ui.HELP}
++    if n=="apk_sign":return maintenance.APK_SIGNER.start(a["run_id"],a["commit_sha"])
++    if n=="apk_sign_status":return maintenance.APK_SIGNER.status()
++    if n=="server_info":return {"name":"nox-phone-mcp","version":"1.8.2","roi_reuse":ROI_REUSE,"available_tools":list(BY),"full_shell":FULL,"claude_commands":claude_ui.HELP,"display_commands":{"get":["display","timeout"],"set":["display","timeout","SECONDS"]},"maintenance_commands":maintenance.COMMANDS,"app_commands":app_ui.HELP}
+     if n in ("echo","uppercase"):return {"echoed":a["input"]} if n=="echo" else {"uppercase":a["input"].upper()}
+     if n=="system_info":
+         serial=bridge.device()
+@@ -378,7 +382,7 @@
+     method=q.get("method");p=q.get("params") or {};rid=q.get("id")
+     if "id" not in q:return None
+     if method=="initialize":
+-        r={"protocolVersion":p.get("protocolVersion","2025-03-26"),"capabilities":{"tools":{"listChanged":False}},"serverInfo":{"name":"nox-phone-mcp","version":"1.8.1"}}
++        r={"protocolVersion":p.get("protocolVersion","2025-03-26"),"capabilities":{"tools":{"listChanged":False}},"serverInfo":{"name":"nox-phone-mcp","version":"1.8.2"}}
+     elif method=="ping":r={}
+     elif method=="tools/list":r={"tools":TOOLS}
+     elif method=="tools/call":
+--- a/test_maintenance.py
++++ b/test_maintenance.py
+@@ -37,4 +37,207 @@
+             with self.assertRaises(ValueError):m.execute(["nox","restart"])
+     def test_unknown_command(self):
+         with self.assertRaises(ValueError):m.execute(["nox","shell","id"])
++import tempfile
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++import struct
++import zipfile
++
++sign = m
++
++
++def binary_manifest(package=sign.APK_PACKAGE, version=52, namespace=sign.ANDROID_NS, major=None):
++    values = ["manifest", "package", package, "versionCode", namespace, "versionCodeMajor"]
++    encoded = bytearray()
++    offsets = []
++    for value in values:
++        b = value.encode("utf8")
++        offsets.append(len(encoded))
++        encoded.extend(bytes([len(value), len(b)]) + b + b"\0")
++    encoded.extend(b"\0" * ((-len(encoded)) % 4))
++    pool_start = 28 + 4*len(values)
++    pool = (struct.pack("<HHIIIIII", 1, 28, pool_start+len(encoded), len(values), 0, 256, pool_start, 0)
++            + struct.pack("<" + "I"*len(values), *offsets) + encoded)
++    def attr(ns, name, raw, kind, value):
++        return struct.pack("<IIIHBBI", ns, name, raw, 8, 0, kind, value)
++    attrs = attr(0xffffffff, 1, 2, 3, 2) + attr(4, 3, 0xffffffff, 0x10, version)
++    if major is not None:
++        attrs += attr(4, 5, 0xffffffff, 0x10, major)
++    start = struct.pack("<HHIII", 0x102, 16, 36+len(attrs), 1, 0xffffffff)
++    start += struct.pack("<IIHHHHHH", 0xffffffff, 0, 20, 20, len(attrs)//20, 0, 0, 0) + attrs
++    return struct.pack("<HHI", 3, 8, 8+len(pool)+len(start)) + pool + start
++
++
++class ApkSigningTests(unittest.TestCase):
++    def setUp(self):
++        self.sha = "a"*40
++        self.pr = {"number":5,"state":"open","head":{"repo":{"full_name":sign.APK_REPO},
++                   "ref":sign.APK_BRANCH,"sha":self.sha}}
++        self.run = {"id":1,"head_sha":self.sha,"head_branch":sign.APK_BRANCH,
++                    "path":sign.APK_WORKFLOW,"event":"pull_request","status":"completed",
++                    "conclusion":"success","head_repository":{"full_name":sign.APK_REPO}}
++
++    def test_strict_run_and_sha(self):
++        sign.apk_validate_run(1,self.sha,self.pr,self.run)
++        for k,v in [("conclusion","failure"),("status","in_progress"),("head_sha","b"*40),
++                    ("head_branch","main"),("event","push"),("path","other"),("id",2)]:
++            with self.subTest(field=k),self.assertRaises(ValueError):
++                sign.apk_validate_run(1,self.sha,self.pr,dict(self.run,**{k:v}))
++        for run,sha in [(True,self.sha),(-1,self.sha),(1,"../file"),(1,"a"*39)]:
++            with self.assertRaises(ValueError):
++                sign.apk_validate_identity(run,sha)
++
++    def test_manifest_exact_namespace_and_version(self):
++        self.assertEqual(sign.apk_manifest_info(binary_manifest()),(sign.APK_PACKAGE,52))
++        self.assertEqual(sign.apk_manifest_info(binary_manifest("other.app")),("other.app",52))
++        for bad in [binary_manifest(namespace="wrong"),binary_manifest(version=0),
++                    binary_manifest(major=1),binary_manifest()[:-1],b"bad"]:
++            with self.assertRaises(ValueError):
++                sign.apk_manifest_info(bad)
++
++    def test_archive_sha_and_single_file(self):
++        with tempfile.TemporaryDirectory() as d:
++            root=Path(d); archive=root/"a.zip"; out=root/"a.apk"
++            with zipfile.ZipFile(archive,"w") as z:
++                z.writestr("app-dev.apk",b"data")
++            with self.assertRaises(ValueError):
++                sign.apk_extract(archive,out,{"digest":"sha256:"+"0"*64})
++            sign.apk_extract(archive,out,{"digest":"sha256:"+sign.apk_digest(archive)})
++            self.assertEqual(out.read_bytes(),b"data")
++            with zipfile.ZipFile(archive,"w") as z:
++                z.writestr("../app-dev.apk",b"data")
++            with self.assertRaises(ValueError):
++                sign.apk_extract(archive,root/"bad.apk",{"digest":"sha256:"+sign.apk_digest(archive)})
++
++    def test_only_approved_artifact(self):
++        a={"id":7,"name":sign.APK_ARTIFACT,"expired":False,"size_in_bytes":100,"digest":"sha256:"+"a"*64}
++        self.assertEqual(sign.apk_choose_artifact([a]),a)
++        for items in [[],[a,a],[dict(a,expired=True)],[dict(a,name="nox-ci-ephemeral-not-an-update")],
++                      [dict(a,digest=None)],[dict(a,size_in_bytes=sign.APK_LIMIT+1)]]:
++            with self.assertRaises(ValueError):
++                sign.apk_choose_artifact(items)
++
++    def test_worker_idempotency_and_no_install(self):
++        with tempfile.TemporaryDirectory() as d:
++            root=Path(d)
++            worker=sign.McpApkSigner(root,root/"state")
++            def fake(run_id,sha):
++                out=worker.state/"signed.apk"
++                out.write_bytes(b"signed")
++                return {"status":"SIGNED","signedSha256":sign.apk_digest(out),"installed":False}
++            with patch.object(worker,"_sign",side_effect=fake) as work:
++                worker.start(1,self.sha)
++                import time
++                for _ in range(100):
++                    result=worker.status()
++                    if result["status"]!="RUNNING":break
++                    time.sleep(.01)
++                self.assertEqual(result["status"],"SIGNED")
++                self.assertFalse(result["installed"])
++                self.assertEqual(worker.start(1,self.sha),result)
++                self.assertEqual(work.call_count,1)
++                (worker.state/"signed.apk").write_bytes(b"changed")
++                self.assertEqual(worker.status()["status"],"OUTPUT_MISSING_OR_CHANGED")
++
++    def test_interrupted_is_not_replayed(self):
++        with tempfile.TemporaryDirectory() as d:
++            root=Path(d)
++            worker=sign.McpApkSigner(root,root/"state")
++            worker.state.mkdir()
++            sign.apk_atomic_json(worker.state/"status.json",{"status":"RUNNING","run":1,"commit":self.sha})
++            self.assertEqual(worker.status()["status"],"INTERRUPTED_NO_RETRY")
++            with patch.object(worker,"_sign") as work:
++                self.assertEqual(worker.start(2,"b"*40)["status"],"INTERRUPTED_NO_RETRY")
++                work.assert_not_called()
++
++    def test_no_sign_on_invalid_head(self):
++        with tempfile.TemporaryDirectory() as d:
++            worker=sign.McpApkSigner(Path(d),Path(d)/"state")
++            with patch.object(sign,"apk_api",side_effect=[self.pr,dict(self.run,conclusion="failure")]), \
++                 patch.object(sign,"apk_download") as download, patch.object(sign.subprocess,"run") as process:
++                with self.assertRaises(ValueError):
++                    worker._sign(1,self.sha)
++                download.assert_not_called()
++                process.assert_not_called()
++
++
++    def test_waiting_ci_only_retries_on_explicit_new_request(self):
++        with tempfile.TemporaryDirectory() as d:
++            root=Path(d); worker=sign.McpApkSigner(root,root/"state")
++            with patch.object(worker,"_sign",side_effect=ValueError("CI not completed")) as work:
++                worker.start(1,self.sha)
++                import time
++                for _ in range(100):
++                    result=worker.status()
++                    if result["status"]!="RUNNING":break
++                    time.sleep(.01)
++                self.assertEqual(result["status"],"WAITING_FOR_CI")
++                self.assertEqual(work.call_count,1)
++                worker.start(1,self.sha)
++                for _ in range(100):
++                    result=worker.status()
++                    if result["status"]!="RUNNING":break
++                    time.sleep(.01)
++                self.assertEqual(result["status"],"WAITING_FOR_CI")
++                self.assertEqual(work.call_count,2)
++
++    def test_verified_output_with_existing_signer_and_no_install(self):
++        from unittest.mock import Mock
++        with tempfile.TemporaryDirectory() as d:
++            root=Path(d); worker=sign.McpApkSigner(root,root/"state")
++            signer=root/"sign-nox-dev.sh"; signer.write_text("trusted fixture")
++            key=root/".nox-dev-signing"; key.mkdir()
++            (key/"certificate.sha256").write_text("a"*64)
++            artifact={"id":7,"name":sign.APK_ARTIFACT,"expired":False,
++                      "size_in_bytes":100,"digest":"sha256:"+"b"*64}
++            def api(path):
++                if path.endswith("/pulls/5"):return self.pr
++                if path.endswith("/artifacts"):return {"artifacts":[artifact]}
++                return self.run
++            def signed_command(argv,**kwargs):
++                self.assertEqual(argv[:2],["bash",str(signer)])
++                self.assertNotIn("install",argv)
++                Path(argv[3]).write_bytes(b"signed")
++                return Mock(returncode=0)
++            with patch.object(sign,"APK_SIGNER_SCRIPT_SHA",sign.apk_digest(signer)), \
++                 patch.object(sign,"apk_api",side_effect=api), \
++                 patch.object(sign,"apk_download"),patch.object(sign,"apk_extract"), \
++                 patch.object(sign,"apk_device",return_value=("adb","-s","fixture")), \
++                 patch.object(sign,"apk_pull"),patch.object(sign,"apk_info",return_value=(sign.APK_PACKAGE,52)), \
++                 patch.object(sign,"apk_cert",return_value="a"*64), \
++                 patch.object(sign.subprocess,"run",side_effect=signed_command) as process:
++                result=worker._sign(1,self.sha)
++                self.assertEqual(result["status"],"SIGNED")
++                self.assertFalse(result["installed"])
++                self.assertEqual(result["signedSha256"],sign.apk_digest(worker.state/"signed.apk"))
++                self.assertEqual(process.call_count,1)
++            with patch.object(sign,"APK_SIGNER_SCRIPT_SHA",sign.apk_digest(signer)), \
++                 patch.object(sign,"apk_api",side_effect=api), \
++                 patch.object(sign,"apk_download"),patch.object(sign,"apk_extract"), \
++                 patch.object(sign,"apk_device",return_value=("adb","-s","fixture")), \
++                 patch.object(sign,"apk_pull"), \
++                 patch.object(sign,"apk_info",side_effect=[(sign.APK_PACKAGE,51),(sign.APK_PACKAGE,52)]), \
++                 patch.object(sign.subprocess,"run") as process:
++                with self.assertRaisesRegex(ValueError,"Version downgrade refused"):
++                    worker._sign(1,self.sha)
++                process.assert_not_called()
++
++
++class ApkSigningDispatchTests(unittest.TestCase):
++    def test_scoped_shell_dispatch(self):
++        with patch.object(m,"APK_SIGNER") as signer:
++            m.execute(["nox","apk","sign","123","a"*40])
++            signer.start.assert_called_once_with(123,"a"*40)
++            m.execute(["nox","apk","status"])
++            signer.status.assert_called_once_with()
++            for args in (["nox","apk","sign","--apply","a"*40],
++                         ["nox","apk","sign","123","a"*40,"--apply"],
++                         ["nox","apk","install","123","a"*40],
++                         ["nox","apk","sign","123","a"*40,"/tmp/evil.apk"]):
++                with self.assertRaises(ValueError):
++                    m.execute(args)
++            self.assertEqual(signer.start.call_count,1)
++
+ if __name__=="__main__":unittest.main()
++
