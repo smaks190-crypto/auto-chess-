@@ -214,6 +214,83 @@ class ProgramSynthesisTest {
         assertEquals("actual record", result.evidence.single().text)
     }
 
+    @Test fun naturalSegmentEndObservesNewScreenAndContinuesWithoutReplay() {
+        val w = Fixture()
+        val inputs = mutableListOf<SynthesisInput>()
+        val reports = mutableListOf<ProgramCompileReport>()
+        val result = ProgramSynthesis("Find record in fixture", "fixture", w, { input ->
+            inputs.add(input)
+            when (input.call) {
+                1 -> """(program 1 (find b "button" "Open") (tap b))"""
+                else -> {
+                    assertEquals(SynthesisFeedbackCode.EXHAUSTED_SEGMENT, input.feedback.code)
+                    assertEquals("actual record", input.snapshot!!.nodes.single().text)
+                    assertEquals(2, input.effects.size)
+                    assertTrue(input.fuelLeft < inputs.first().fuelLeft)
+                    src("""(program 1 (find n "text" "actual record") (read n v) (finish @v))""")
+                }
+            }
+        }, onCompile = { reports.add(it) }).run()
+        assertEquals(SynthesisEnd.FINISH_REQUESTED, result.end)
+        assertEquals(2, result.segments)
+        assertTrue(reports.all { it.status == ProgramCompileStatus.ACCEPTED })
+        assertEquals(listOf("actual record"), result.evidence.map { it.text })
+        assertEquals(1, w.actions.count { it is WorldAction.Tap })
+    }
+
+    @Test fun committedActionThenAbsentCanRecoverUsingNaturalEnd() {
+        val w = Fixture()
+        val result = ProgramSynthesis("Find record in fixture", "fixture", w, { input ->
+            when (input.call) {
+                1 -> """(program 1 (find b "button" "Open") (tap b) (find x "text" "guessed label"))"""
+                2 -> {
+                    assertEquals(FaultCode.ABSENT, input.feedback.fault!!.code)
+                    assertEquals("actual record", input.snapshot!!.nodes.single().text)
+                    """(program 1 (find n "text" "actual record") (read n v))"""
+                }
+                else -> {
+                    assertEquals(SynthesisFeedbackCode.EXHAUSTED_SEGMENT, input.feedback.code)
+                    assertEquals("actual record", input.evidence.single().text)
+                    "(program 1 (finish))"
+                }
+            }
+        }).run()
+        assertEquals(SynthesisEnd.FINISH_REQUESTED, result.end)
+        assertEquals(3, result.segments)
+        assertEquals(1, w.actions.count { it is WorldAction.Tap })
+        assertEquals("actual record", result.evidence.single().text)
+    }
+
+    @Test fun implicitYieldNeverRetriesUncertainOrDeniedAction() {
+        for ((outcome, end) in listOf(
+            DispatchOutcome.Unknown to SynthesisEnd.RECONCILE,
+            DispatchOutcome.Rejected(DispatchRejection.PERMISSION) to SynthesisEnd.DENIED)) {
+            val w = Fixture().also { it.tapOutcome = outcome }
+            val result = ProgramSynthesis("Find record in fixture", "fixture", w,
+                { """(program 1 (find b "button" "Open") (tap b))""" }).run()
+            assertEquals(end, result.end)
+            assertEquals(1, result.calls)
+            assertEquals(1, w.actions.count { it is WorldAction.Tap })
+            assertEquals(3L, w.version) // bootstrap, find, target; no implicit observation
+        }
+    }
+
+    @Test fun naturalEndRespectsGlobalBudgetAndDoesNotCertifyGoal() {
+        val w = Fixture()
+        val result = ProgramSynthesis("Find record in fixture", "fixture", w,
+            { "(program 1 (observe))" }, callLimit = 12, fuelLimit = 8).run()
+        assertEquals(SynthesisEnd.PARTIAL, result.end)
+        assertEquals(8, result.fuelUsed)
+        assertEquals(2, result.calls)
+        assertEquals(1, w.actions.size)
+        assertEquals(SynthesisFeedbackCode.EXHAUSTED_SEGMENT, result.feedback.code)
+        val capped = ProgramSynthesis("Find record in fixture", "fixture", Fixture(),
+            { "(program 1 (observe))" }, callLimit = 1).run()
+        assertEquals(SynthesisEnd.PARTIAL, capped.end)
+        assertEquals(1, capped.calls)
+        assertEquals(4, capped.fuelUsed)
+    }
+
     @Test fun explicitFinishIsNotGoalSuccessAndEvidenceIdsSpanSegments() {
         val w = Fixture().also { it.changeOnTap = false }
         val result = ProgramSynthesis("Find record in fixture", "fixture", w, {

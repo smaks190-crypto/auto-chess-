@@ -16,10 +16,17 @@ internal object ProgramPrompt {
         val f = input.feedback
         appendLine("Обратная связь ядра: " + f.code.name + (f.compileCode?.let { " " + it.name } ?: "") +
             (f.offset?.let { " offset=" + it } ?: "") + (f.fault?.let { " stmt=" + it.statement + " " + it.code.name + " " + (it.rejection?.name ?: "") } ?: ""))
-        appendLine("Приложение уже открыто ядром. Операция launch запрещена. Напиши программу для достижения цели из наблюдения; закончи hole или finish.")
+        appendLine("Приложение уже открыто ядром. Операция launch запрещена. Напиши программу для текущего наблюдения. Если нужны новые данные, можно закончить сегмент без hole: ядро обновит наблюдение. Для явного завершения используй (finish @v) с прочитанным значением или (finish), но завершение не доказывает всю цель.".replace('@', '$'))
         appendLine("Пример только грамматики на вымышленном экране: (program 1 (find n \"text\" \"Example\") (read n v) (finish @v)). Не копируй Example: используй реальные роли и подписи ниже.".replace('@', '$'))
         appendLine("Правила записи: аргументы разделяются пробелами, НЕ запятыми. Роли и подписи в двойных кавычках; идентификаторы без кавычек. Не добавляй квадратные скобки и JSON. Каждая операция в своих круглых скобках.")
         appendLine("Пример только формы перехода: (program 1 (find b \"button\" \"Next\") (tap b) (hole \"inspect\")); Next — вымышленная подпись, не команда для реального экрана.")
+        when (f.code) {
+            SynthesisFeedbackCode.EXHAUSTED_SEGMENT -> appendLine("Предыдущий сегмент завершён, не вся задача. Экран обновлён. Продолжи оставшуюся часть; не повторяй выполненные действия.")
+            SynthesisFeedbackCode.SEGMENT_SHAPE -> appendLine("Сегмент должен быть непустым и не содержать launch. Верни одну корректную программу.")
+            else -> Unit
+        }
+        if (f.fault?.code == FaultCode.ABSENT) appendLine("Элемент отсутствует на свежем экране. Не угадывай подпись или роль и не повторяй предыдущее нажатие. Выбери точные данные из текущего наблюдения.")
+        if (f.fault?.code == FaultCode.AMBIGUOUS) appendLine("Найдено несколько совпадений. Укажи точную роль и полную подпись; не выбирай случайное совпадение.")
         f.sourceFormat?.let { appendLine("Формат предыдущей попытки: " + it.name + ". Верни один корректный S-expression, без вводного текста.") }
         f.syntax?.let { appendLine("Конкретная ошибка компилятора: " + it.name + ". " + it.guidance.replace('@', '$')) }
         f.operator?.let { appendLine("Допустимая форма оператора: " + it.form.replace('@', '$')) }
@@ -72,5 +79,6 @@ internal object ProgramPrompt {
         if (fault != null) appendLine("Причина: " + fault.code.name + (fault.rejection?.let { " / " + it.name } ?: ""))
         else if (compileCode != null) appendLine("Причина: " + compileCode.name +
             (f.syntax?.let { " / " + it.name } ?: ""))
+        else if (result.end == SynthesisEnd.PARTIAL) appendLine("Причина: " + f.code.name)
     }.trim()
 }

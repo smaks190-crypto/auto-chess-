@@ -38,6 +38,17 @@ class ProgramPromptTest {
         assertTrue(prompt.contains("НЕ запятыми"))
         assertFalse(prompt.contains("[\"text\"]"))
     }
+    @Test fun naturalEndAndAbsentFeedbackExplainHowToContinue() {
+        val input = SynthesisInput("Read record", "fixture", 2, 200,
+            Snapshot(1, "fixture/window", emptyList()),
+            SynthesisFeedback(SynthesisFeedbackCode.EXHAUSTED_SEGMENT), emptyList(), emptyList())
+        val prompt = ProgramPrompt.build(input)
+        assertTrue(prompt.contains("без hole"))
+        assertTrue(prompt.contains("Предыдущий сегмент завершён, не вся задача"))
+        val absent = input.copy(feedback = SynthesisFeedback(SynthesisFeedbackCode.FAULT,
+            fault = ProgramFault(4, FaultCode.ABSENT)))
+        assertTrue(ProgramPrompt.build(absent).contains("Элемент отсутствует на свежем экране"))
+    }
     @Test fun reportDistinguishesCompileFailureAndPredispatchFault() {
         val base = SynthesisResult(SynthesisEnd.PARTIAL, 2, 1, 4, emptyList(), emptyList(),
             SynthesisFeedback(SynthesisFeedbackCode.COMPILE_ERROR, compileCode = CompileCode.TYPE))

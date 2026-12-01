@@ -106,10 +106,11 @@ class ProgramSynthesis(private val request: String, private val app: String, pri
     private fun result(end: SynthesisEnd, feedback: SynthesisFeedback) =
         SynthesisResult(end, calls, segments, fuel, evidence.toList(), effects.toList(), feedback)
 
-    /** Model segments may never launch another app or replay the host bootstrap. */
+    /** A well-typed nonempty segment may end naturally. Exhaustion is a
+     * request for another observation, never a request to finish the goal.
+     * The app scope and launch prohibition remain independent of model output. */
     private fun shape(p: CompiledProgram): Boolean =
-        launched && Capability.LAUNCH !in p.requiredCapabilities &&
-            (p.statements.lastOrNull()?.op is Op.Hole || p.statements.lastOrNull()?.op is Op.Finish)
+        launched && Capability.LAUNCH !in p.requiredCapabilities && p.statements.isNotEmpty()
 
     private fun bootstrap(): SynthesisResult? {
         fun fault(code: FaultCode, rejection: DispatchRejection? = null) =
@@ -201,6 +202,21 @@ class ProgramSynthesis(private val request: String, private val app: String, pri
                     }
                 }
                 r.status == RunStatus.NEEDS_SYNTHESIS -> repairs = 0
+                r.status == RunStatus.SEGMENT_COMPLETE -> {
+                    // Only a normally exhausted, fully validated segment can
+                    // yield implicitly. Do not append a model operation or infer
+                    // success. Observe through the same scoped World, with the
+                    // same total fuel, cancellation and replay restrictions.
+                    repairs = 0
+                    if (calls >= callLimit || fuel >= fuelLimit)
+                        return result(SynthesisEnd.PARTIAL, feedback)
+                    fuel++
+                    try { guarded.observe() } catch (_: Exception) {
+                        val failed = SynthesisFeedback(SynthesisFeedbackCode.FAULT,
+                            fault = ProgramFault(0, FaultCode.OBSERVATION_FAILED))
+                        return result(if (cancelled()) SynthesisEnd.CANCELLED else SynthesisEnd.PARTIAL, failed)
+                    }
+                }
                 else -> return result(SynthesisEnd.PARTIAL, feedback)
             }
         }
