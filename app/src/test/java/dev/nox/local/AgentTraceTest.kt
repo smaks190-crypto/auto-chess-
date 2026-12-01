@@ -59,6 +59,11 @@ class AgentTraceTest {
             AgentTraceEvent.Stop(AgentStop.GOAL_VERIFIED).json())
     }
 
+    @Test fun preDispatchStopSurfaceFailureHasSpecificRedactedReason() {
+        val event = AgentTraceEvent.PreDispatchBlocked(TraceTool.CLICK, PreDispatchReason.STOP_SURFACE_MISSING)
+        assertEquals("""{"ev":"pre_dispatch_blocked","tool":"CLICK","code":"STOP_SURFACE_MISSING"}""", event.json())
+    }
+
     @Test fun typedAndLegacyReadAreDistinguished() {
         assertEquals(TraceOutcome.READ_COMPLETED, AgentTraceEvent.result("apps", ToolOutcome.Ok("x"), true).outcome)
         assertEquals(TraceOutcome.LEGACY_OK, AgentTraceEvent.result("apps", ToolOutcome.Ok("x"), false).outcome)

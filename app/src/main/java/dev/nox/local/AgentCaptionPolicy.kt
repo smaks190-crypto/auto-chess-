@@ -5,6 +5,10 @@ internal data class AgentCaption(val text: String, val stoppable: Boolean)
 internal data class AgentOverlayControls(val stopChip: Boolean, val speechCaption: Boolean)
 
 internal object AgentCaptionPolicy {
+    fun stopSurfaceAvailable(chatVisible: Boolean, chipAttached: Boolean,
+        chipVisible: Boolean, chipInteractive: Boolean): Boolean =
+        chatVisible || (chipAttached && chipVisible && chipInteractive)
+
     fun activeControls(chatVisible: Boolean, agentRunning: Boolean, cancelled: Boolean,
         unlocked: Boolean): AgentOverlayControls {
         if (chatVisible || !unlocked) return AgentOverlayControls(false, false)

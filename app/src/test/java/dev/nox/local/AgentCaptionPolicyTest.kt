@@ -31,6 +31,22 @@ class AgentCaptionPolicyTest {
         assertEquals(AgentOverlayControls(false, true),
             AgentCaptionPolicy.activeControls(false, false, false, true))
     }
+    @Test fun stopSurfaceRequiresLiveInteractiveChipOutsideChat() {
+        for (chat in listOf(false, true))
+            for (attached in listOf(false, true))
+                for (visible in listOf(false, true))
+                    for (interactive in listOf(false, true)) {
+                        assertEquals(chat || (attached && visible && interactive),
+                            AgentCaptionPolicy.stopSurfaceAvailable(chat, attached, visible, interactive))
+                    }
+    }
+    @Test fun compactRunningControlsAndDispatchGateAgree() {
+        val controls = AgentCaptionPolicy.activeControls(false, true, false, true)
+        assertFalse(controls.speechCaption)
+        assertTrue(AgentCaptionPolicy.stopSurfaceAvailable(false, controls.stopChip, true, true))
+        val cancelled = AgentCaptionPolicy.activeControls(false, true, true, true)
+        assertFalse(AgentCaptionPolicy.stopSurfaceAvailable(false, cancelled.stopChip, true, true))
+    }
     @Test fun agentOverlayWorksWithoutBackgroundVoice() {
         assertTrue(AgentCaptionPolicy.overlay(false, true, true, true))
         assertTrue(AgentCaptionPolicy.overlay(true, false, true, true))

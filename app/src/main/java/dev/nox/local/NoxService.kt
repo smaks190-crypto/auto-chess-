@@ -1286,7 +1286,17 @@ class NoxService : Service() {
         else -> ""
     }
 
-    /** Show resolved action before mutation; no TTS or microphone dependency. */
+    /** Check the real attached control on the UI thread, not the retired caption.
+     * The chat still provides its own cancel control. */
+    private fun agentStopSurfaceAvailable(): Boolean {
+        val chip = agentStopChip
+        return AgentCaptionPolicy.stopSurfaceAvailable(MainActivity.isOnScreen,
+            chipAttached = chip?.isAttachedToWindow == true,
+            chipVisible = chip?.let { it.isShown && it.windowVisibility == View.VISIBLE && it.alpha > 0f } == true,
+            chipInteractive = chip?.let { it.isClickable && it.isEnabled && it.hasOnClickListeners() } == true)
+    }
+
+    /** Publish resolved action and require an available stop control before mutation. */
     private fun announceAgent(label: String, cancelled: () -> Boolean, tool: String = "") {
         val visible = CompletableFuture<Boolean>()
         main.post {
@@ -1298,7 +1308,7 @@ class NoxService : Service() {
             agentStep = agentStepLabel(tool).ifEmpty { "Выполняю проверенное действие" }
             status = label
             publish()
-            visible.complete(MainActivity.isOnScreen || caption?.isClickable == true)
+            visible.complete(agentStopSurfaceAvailable())
         }
         val deadline = SystemClock.elapsedRealtime() + 5000L
         while (true) {
@@ -1307,7 +1317,7 @@ class NoxService : Service() {
                 throw AgentPreDispatchDenied("Не удалось показать действие. Задача остановлена.", PreDispatchReason.STOP_SURFACE_TIMEOUT)
             try {
                 if (!visible.get(100, TimeUnit.MILLISECONDS))
-                    throw AgentPreDispatchDenied("Для управления вне чата разреши плавающее облачко Нокса. Действие не выполнено.", PreDispatchReason.STOP_SURFACE_MISSING)
+                    throw AgentPreDispatchDenied("Кнопка остановки Нокса недоступна. Проверь разрешение на показ поверх приложений. Действие не выполнено.", PreDispatchReason.STOP_SURFACE_MISSING)
                 break
             } catch (_: TimeoutException) {}
         }
@@ -1316,7 +1326,7 @@ class NoxService : Service() {
         val stillVisible = CompletableFuture<Boolean>()
         main.post {
             stillVisible.complete(!destroyed && !cancelled() && unlocked() &&
-                (MainActivity.isOnScreen || caption?.isClickable == true))
+                agentStopSurfaceAvailable())
         }
         if (!stillVisible.get(5, TimeUnit.SECONDS))
             throw AgentPreDispatchDenied("Панель остановки недоступна. Действие не выполнено.", PreDispatchReason.STOP_SURFACE_LOST)

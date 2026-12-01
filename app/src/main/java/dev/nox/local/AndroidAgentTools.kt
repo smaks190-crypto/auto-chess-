@@ -461,6 +461,10 @@ internal class AndroidAgentTools(
                 execute(action).also { result ->
                     runCatching { diagnostic(AgentTraceEvent.result(action.name, result, true)) }
                 }
+            } catch (denied: AgentPreDispatchDenied) {
+                runCatching { diagnostic(AgentTraceEvent.PreDispatchBlocked(
+                    TraceTool.from(action.name), denied.reason)) }
+                throw denied
             } finally { onTool("") }
         }, ::projection, ::discoveredApp)
     }
