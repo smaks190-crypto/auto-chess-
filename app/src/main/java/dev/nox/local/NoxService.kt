@@ -351,6 +351,7 @@ class NoxService : Service() {
     }
     @Volatile private var bubble: CameraRing? = null
     private var caption: ConnectedCaption? = null
+    private var agentStopChip: TextView? = null
     private var captionTop = 0
     private var captionX = 0
     private var captionNeck = 0
@@ -1109,15 +1110,23 @@ class NoxService : Service() {
     private fun syncCaption() {
         val reduceMotion = getSharedPreferences("nox_ui", MODE_PRIVATE).getBoolean("reduce_motion", false)
         val wm = getSystemService(WindowManager::class.java) ?: return
-        // Never animate an outgoing caption over our own visible chat/settings.
-        if (MainActivity.isOnScreen || !unlocked()) {
+        // No long action caption on top of the interface being explored.
+        // The small camera ring and edge stop control are independent of approval UI.
+        val controls = AgentCaptionPolicy.activeControls(MainActivity.isOnScreen,
+            agentRunning, generationCancelled, unlocked())
+        if (controls.stopChip) {
+            removeCaption(wm)
+            showAgentStop(wm)
+            return
+        }
+        removeAgentStop(wm)
+        if (!controls.speechCaption) {
             removeCaption(wm)
             return
         }
         val speech = if (!agentRunning && (speaking || SystemClock.uptimeMillis() < captionHoldUntil))
             spokenText.take(visibleSpeechEnd).takeLast(240) else ""
-        val selected = AgentCaptionPolicy.select(false,
-            agentActionLabel.takeIf { agentRunning && !generationCancelled }, speech)
+        val selected = AgentCaptionPolicy.select(false, null, speech)
         if (bubble == null || selected == null) {
             val view = caption ?: return
             if (reduceMotion) { removeCaption(wm); return }
@@ -1178,6 +1187,43 @@ class NoxService : Service() {
         }
     }
 
+    /** Minimal independent stop control. No app labels, prompts or multiline
+     * status are drawn across the explored screen during a task. */
+    @android.annotation.SuppressLint("AppCompatCustomView")
+    private fun showAgentStop(wm: WindowManager) {
+        if (agentStopChip != null) return
+        val view = TextView(this).apply {
+            text = "■"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFE2D9FF.toInt())
+            contentDescription = "Остановить задачу Нокс"
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xE6252030.toInt())
+                cornerRadius = dp(15f).toFloat()
+                setStroke(dp(1f), 0xFF74628F.toInt())
+            }
+            filterTouchesWhenObscured = true
+            setOnClickListener { if (agentRunning && !generationCancelled) cancelGeneration() }
+        }
+        val p = WindowManager.LayoutParams(dp(48f), dp(48f),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(8f)
+            y = dp(8f)
+            setFitInsetsTypes(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        }
+        runCatching { wm.addView(view, p) }.onSuccess { agentStopChip = view }
+    }
+
+    private fun removeAgentStop(wm: WindowManager?) {
+        val view = agentStopChip
+        agentStopChip = null
+        if (view != null) runCatching { wm?.removeViewImmediate(view) }
+    }
+
     private fun removeCaption(wm: WindowManager?) {
         captionClosing = false
         val view = caption
@@ -1189,6 +1235,7 @@ class NoxService : Service() {
     private fun removeOverlay() {
         val wm = getSystemService(WindowManager::class.java)
         removeCaption(wm)
+        removeAgentStop(wm)
         bubble?.let { runCatching { wm?.removeView(it) } }
         bubble = null
     }

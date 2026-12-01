@@ -17,6 +17,20 @@ class AgentCaptionPolicyTest {
     @Test fun finalSpokenAnswerIsNotAnAction() {
         assertEquals(AgentCaption("Ответ", false), AgentCaptionPolicy.select(false, null, "Ответ"))
     }
+    @Test fun runningAgentShowsOnlyCompactStopNotActionCaption() {
+        assertEquals(AgentOverlayControls(true, false),
+            AgentCaptionPolicy.activeControls(false, true, false, true))
+        assertEquals(AgentOverlayControls(false, false),
+            AgentCaptionPolicy.activeControls(false, true, true, true))
+    }
+    @Test fun overlayControlsRespectChatAndLockAndKeepFinalSpeech() {
+        assertEquals(AgentOverlayControls(false, false),
+            AgentCaptionPolicy.activeControls(true, true, false, true))
+        assertEquals(AgentOverlayControls(false, false),
+            AgentCaptionPolicy.activeControls(false, true, false, false))
+        assertEquals(AgentOverlayControls(false, true),
+            AgentCaptionPolicy.activeControls(false, false, false, true))
+    }
     @Test fun agentOverlayWorksWithoutBackgroundVoice() {
         assertTrue(AgentCaptionPolicy.overlay(false, true, true, true))
         assertTrue(AgentCaptionPolicy.overlay(true, false, true, true))

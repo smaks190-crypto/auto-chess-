@@ -959,37 +959,14 @@ internal class AndroidAgentTools(
     private fun choose(label: String, options: List<String>): Int {
         checkActive()
         val decision = CompletableFuture<Int>()
-        val pair = ui {
+        val panel = ui {
             val service = nav()
-            val wm = requireNotNull(service.getSystemService(WindowManager::class.java))
-            val density = context.resources.displayMetrics.density
-            val panel = LinearLayout(service).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding((16*density).toInt(), (12*density).toInt(), (16*density).toInt(), (12*density).toInt())
-                background = GradientDrawable().apply { setColor(0xFF201B2C.toInt()); cornerRadius = 18*density }
-                addView(TextView(service).apply {
-                    text = "N.O.X. · Подтверждение\n" + label
-                    setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
-                })
-                addView(LinearLayout(service).apply {
-                    orientation = LinearLayout.VERTICAL
-                    options.forEachIndexed { index, option ->
-                        addView(Button(service).apply {
-                            text = option; filterTouchesWhenObscured = true
-                            setOnClickListener { decision.complete(index) }
-                        }, LinearLayout.LayoutParams(-1, -2))
-                    }
-                })
-            }
-            val params = WindowManager.LayoutParams(
-                (context.resources.displayMetrics.widthPixels - 24*density).toInt().coerceAtLeast(1),
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-                PixelFormat.TRANSLUCENT
-            ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = (52*density).toInt() }
-            wm.addView(panel, params)
-            wm to panel
+            val reduceMotion = context.getSharedPreferences("nox_ui", Context.MODE_PRIVATE)
+                .getBoolean("reduce_motion", false)
+            AgentApprovalPanel.show(service, label, options, reduceMotion,
+                onChoice = { index -> decision.complete(index) },
+                onFailure = { decision.completeExceptionally(AgentPreDispatchDenied(
+                    "Не удалось закрыть подтверждение. Задача остановлена.")) })
         }
         try {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
@@ -1002,7 +979,7 @@ internal class AndroidAgentTools(
             throw AgentPreDispatchDenied("Время ожидания подтверждения истекло. Задача остановлена.")
         } finally {
             // Cleanup must run even after cancellation; not routed through checkActive.
-            main.post { runCatching { pair.first.removeView(pair.second) } }
+            main.post { panel.dismiss() }
         }
     }
 
